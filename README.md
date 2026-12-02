@@ -19,6 +19,7 @@ Temperatura, FPS e saúde do seu PC — explicados em português, sem anúncios.
 - **Custo de energia em R$** por dia, mês e por jogo.
 - **Antes e depois da manutenção:** compara as temperaturas com a mesma carga.
 - **Meu PC:** todas as peças, saúde dos discos e um resumo para colar no Discord ou em anúncios.
+- **Atualização em um clique:** avisa quando sai versão nova e atualiza sem precisar baixar nada.
 - Português, inglês e espanhol.
 
 <p align="center">
@@ -52,8 +53,13 @@ Get-FileHash .\ColdMonitor-Setup-1.0.0.exe -Algorithm SHA256
 
 ## Privacidade
 
-Tudo fica no seu PC (`%LOCALAPPDATA%\ColdMonitor`). A única conexão com a internet é a consulta
-semanal da [tabela de desempenho](https://github.com/LuckCold/coldmonitor-dados), que não envia nenhum dado seu.
+Tudo fica no seu PC (`%LOCALAPPDATA%\ColdMonitor`). O ColdMonitor só se conecta à internet para:
+
+- consultar uma vez por semana a [tabela de desempenho](https://github.com/LuckCold/coldmonitor-dados);
+- verificar uma vez por dia se há versão nova nesta página (dá para desligar em Configurações).
+
+Nenhuma dessas consultas envia dados seus. A atualização só é instalada quando você clica em
+**Atualizar agora**, e o arquivo baixado é conferido pelo SHA-256 antes de instalar.
 
 ## Componentes de terceiros
 
