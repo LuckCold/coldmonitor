@@ -3,7 +3,7 @@
 <h1 align="center">ColdMonitor</h1>
 
 <p align="center">
-Temperatura, FPS e saúde do seu PC — explicados em português, sem anúncios.<br>
+Temperatura, FPS e saúde do seu PC — explicados em português. Grátis, sem anúncios e de código aberto.<br>
 <b><a href="https://github.com/LuckCold/coldmonitor/releases/latest">⬇ Baixar a versão mais recente</a></b>
 </p>
 
@@ -56,17 +56,27 @@ Get-FileHash .\ColdMonitor-Setup-1.0.0.exe -Algorithm SHA256
 Tudo fica no seu PC (`%LOCALAPPDATA%\ColdMonitor`). O ColdMonitor só se conecta à internet para:
 
 - consultar uma vez por semana a [tabela de desempenho](https://github.com/LuckCold/coldmonitor-dados);
-- verificar uma vez por dia se há versão nova nesta página (dá para desligar em Configurações).
+- verificar uma vez por dia se há versão nova nesta página (dá para desligar em Configurações);
+- ao abrir a janela **Apoiar**, ler a meta atual (no máximo a cada 6 horas), do mesmo repositório da tabela.
 
 Nenhuma dessas consultas envia dados seus. A atualização só é instalada quando você clica em
 **Atualizar agora**, e o arquivo baixado é conferido pelo SHA-256 antes de instalar.
+
+**Doações:** o QR Code do Pix é gerado no próprio PC, e PayPal e Buy Me a Coffee abrem no navegador.
+O ColdMonitor não recebe nem guarda nenhum dado de quem doa.
+
+## Código aberto
+
+O ColdMonitor é software livre, sob a licença [GNU GPL v3](LICENSE): você pode ler, compilar, modificar
+e redistribuir o código, desde que as versões modificadas continuem abertas sob a mesma licença.
+Como montar o ambiente e gerar o instalador: [DESENVOLVIMENTO.md](DESENVOLVIMENTO.md).
 
 ## Componentes de terceiros
 
 [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (MPL 2.0),
 [PawnIO](https://github.com/namazso/PawnIO.Setup),
 [PresentMon](https://github.com/GameTechDev/PresentMon) (Intel, MIT),
-pythonnet (MIT), psutil (BSD), Pillow (HPND), pystray (LGPL v3), Python (PSF).
+pythonnet (MIT), psutil (BSD), Pillow (HPND), pystray (LGPL v3), qrcode (BSD), Python (PSF).
 A lista acompanha o programa em `TERCEIROS.txt`.
 
 ---
@@ -80,6 +90,9 @@ energy cost and a parts inventory. Available in English, Portuguese and Spanish.
 
 [Download the latest version](https://github.com/LuckCold/coldmonitor/releases/latest) ·
 Windows 10/11 64-bit · If SmartScreen warns, click **More info → Run anyway**.
+
+ColdMonitor is free and open source software, licensed under the [GNU GPL v3](LICENSE).
+Donations are handled by Pix, PayPal or Buy Me a Coffee; the app never receives or stores donor data.
 </details>
 
-© ColdMonitor. Todos os direitos reservados.
+Copyright © LuckCold. Licenciado sob a [GNU GPL v3](LICENSE).
