@@ -1,0 +1,23 @@
+# Gerados pelo PyInstaller / Inno Setup
+build/
+dist/
+*.spec
+instalador/saida/
+__pycache__/
+*.pyc
+
+# Logs e dados locais de teste
+logs/
+*.log
+monitor_config.json
+historico.db
+idioma.txt
+
+# Binarios de terceiros (baixar conforme o README)
+tools/
+instalador/redist/
+
+# Repositorios separados (cada um tem o proprio git)
+publicacao/
+pagina-download/
+supabase/.temp/

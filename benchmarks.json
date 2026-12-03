@@ -1,0 +1,248 @@
+{
+ "formato": 1,
+ "versao": "2026-12-01",
+ "descricao": "Indices de desempenho aproximados para jogos (1080p). GPU: RTX 3060 12 GB = 100. CPU: Ryzen 7 5700X = 100.",
+ "fonte": "Compilado manualmente a partir de analises publicas (media de jogos). Revisar a cada lancamento.",
+ "gpus": {
+  "GTX 1650": {
+   "indice": 50,
+   "fonte_w": 350,
+   "ano": 2019
+  },
+  "GTX 1660 Super": {
+   "indice": 70,
+   "fonte_w": 450,
+   "ano": 2019
+  },
+  "RTX 2060": {
+   "indice": 88,
+   "fonte_w": 500,
+   "ano": 2019
+  },
+  "RTX 3050": {
+   "indice": 75,
+   "fonte_w": 450,
+   "ano": 2022
+  },
+  "RTX 3060": {
+   "indice": 100,
+   "fonte_w": 550,
+   "ano": 2021
+  },
+  "RTX 3060 Ti": {
+   "indice": 125,
+   "fonte_w": 600,
+   "ano": 2020
+  },
+  "RTX 3070": {
+   "indice": 140,
+   "fonte_w": 650,
+   "ano": 2020
+  },
+  "RTX 3080": {
+   "indice": 175,
+   "fonte_w": 750,
+   "ano": 2020
+  },
+  "RTX 4060": {
+   "indice": 118,
+   "fonte_w": 550,
+   "ano": 2023
+  },
+  "RTX 4060 Ti": {
+   "indice": 140,
+   "fonte_w": 550,
+   "ano": 2023
+  },
+  "RTX 4070": {
+   "indice": 180,
+   "fonte_w": 650,
+   "ano": 2023
+  },
+  "RTX 4070 Super": {
+   "indice": 205,
+   "fonte_w": 650,
+   "ano": 2024
+  },
+  "RTX 4070 Ti Super": {
+   "indice": 240,
+   "fonte_w": 700,
+   "ano": 2024
+  },
+  "RTX 4080 Super": {
+   "indice": 290,
+   "fonte_w": 750,
+   "ano": 2024
+  },
+  "RTX 5060": {
+   "indice": 147,
+   "fonte_w": 550,
+   "ano": 2025
+  },
+  "RTX 5060 Ti": {
+   "indice": 165,
+   "fonte_w": 600,
+   "ano": 2025
+  },
+  "RTX 5070": {
+   "indice": 215,
+   "fonte_w": 650,
+   "ano": 2025
+  },
+  "RTX 5070 Ti": {
+   "indice": 270,
+   "fonte_w": 750,
+   "ano": 2025
+  },
+  "RTX 5080": {
+   "indice": 310,
+   "fonte_w": 850,
+   "ano": 2025
+  },
+  "RX 6600": {
+   "indice": 100,
+   "fonte_w": 500,
+   "ano": 2021
+  },
+  "RX 6650 XT": {
+   "indice": 115,
+   "fonte_w": 550,
+   "ano": 2022
+  },
+  "RX 6700 XT": {
+   "indice": 135,
+   "fonte_w": 650,
+   "ano": 2021
+  },
+  "RX 6750 XT": {
+   "indice": 142,
+   "fonte_w": 650,
+   "ano": 2022
+  },
+  "RX 7600": {
+   "indice": 115,
+   "fonte_w": 550,
+   "ano": 2023
+  },
+  "RX 7600 XT": {
+   "indice": 120,
+   "fonte_w": 600,
+   "ano": 2024
+  },
+  "RX 7700 XT": {
+   "indice": 165,
+   "fonte_w": 700,
+   "ano": 2023
+  },
+  "RX 7800 XT": {
+   "indice": 195,
+   "fonte_w": 700,
+   "ano": 2023
+  },
+  "RX 9060 XT": {
+   "indice": 160,
+   "fonte_w": 600,
+   "ano": 2025
+  },
+  "RX 9070": {
+   "indice": 245,
+   "fonte_w": 650,
+   "ano": 2025
+  },
+  "RX 9070 XT": {
+   "indice": 275,
+   "fonte_w": 750,
+   "ano": 2025
+  },
+  "Arc B580": {
+   "indice": 130,
+   "fonte_w": 600,
+   "ano": 2024
+  }
+ },
+ "gpus_atuais": [
+  "Arc B580",
+  "RTX 5060",
+  "RX 9060 XT",
+  "RTX 5060 Ti",
+  "RTX 5070",
+  "RX 9070",
+  "RTX 5070 Ti",
+  "RX 9070 XT",
+  "RTX 5080"
+ ],
+ "cpus": {
+  "Ryzen 5 3600": {
+   "indice": 75,
+   "soquete": "AM4"
+  },
+  "Ryzen 5 5500": {
+   "indice": 82,
+   "soquete": "AM4"
+  },
+  "Ryzen 5 5600": {
+   "indice": 92,
+   "soquete": "AM4"
+  },
+  "Ryzen 5 5600X": {
+   "indice": 95,
+   "soquete": "AM4"
+  },
+  "Ryzen 7 5700X": {
+   "indice": 100,
+   "soquete": "AM4"
+  },
+  "Ryzen 7 5800X": {
+   "indice": 104,
+   "soquete": "AM4"
+  },
+  "Ryzen 7 5700X3D": {
+   "indice": 122,
+   "soquete": "AM4"
+  },
+  "Ryzen 7 5800X3D": {
+   "indice": 127,
+   "soquete": "AM4"
+  },
+  "Ryzen 5 7600": {
+   "indice": 120,
+   "soquete": "AM5"
+  },
+  "Ryzen 5 9600X": {
+   "indice": 130,
+   "soquete": "AM5"
+  },
+  "Ryzen 7 7800X3D": {
+   "indice": 160,
+   "soquete": "AM5"
+  },
+  "Ryzen 7 9800X3D": {
+   "indice": 175,
+   "soquete": "AM5"
+  },
+  "Core i5-12400F": {
+   "indice": 95,
+   "soquete": "LGA1700"
+  },
+  "Core i5-13400F": {
+   "indice": 105,
+   "soquete": "LGA1700"
+  },
+  "Core i5-14600K": {
+   "indice": 130,
+   "soquete": "LGA1700"
+  },
+  "Core i7-14700K": {
+   "indice": 140,
+   "soquete": "LGA1700"
+  }
+ },
+ "cpus_atuais": [
+  "Ryzen 7 5700X3D",
+  "Ryzen 7 5800X3D",
+  "Core i5-14600K",
+  "Ryzen 5 9600X",
+  "Ryzen 7 7800X3D",
+  "Ryzen 7 9800X3D"
+ ]
+}

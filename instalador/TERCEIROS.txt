@@ -1,0 +1,18 @@
+﻿ColdMonitor - software livre / free software (GNU GPL v3)
+    Codigo-fonte / source code: https://github.com/LuckCold/coldmonitor
+
+ColdMonitor - componentes de terceiros / third-party components
+
+LibreHardwareMonitorLib  - Mozilla Public License 2.0
+    https://github.com/LibreHardwareMonitor/LibreHardwareMonitor
+PawnIO (driver)          - namazso, https://github.com/namazso/PawnIO.Setup
+    Instalado somente se ainda nao existir no PC / installed only if missing.
+PresentMon               - Intel Corporation, MIT License
+    https://github.com/GameTechDev/PresentMon (mede FPS / measures FPS)
+pythonnet                - MIT License
+psutil                   - BSD 3-Clause License
+Pillow                   - MIT-CMU (HPND) License
+pystray                  - GNU LGPL v3
+qrcode                   - BSD License
+Python                   - PSF License
+
