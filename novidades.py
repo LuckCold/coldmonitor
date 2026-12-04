@@ -7,6 +7,14 @@ chegar ao numero dela.
 
 # versao, itens (titulo, texto), botao de acao opcional (texto, aba que ele abre; None = abre o tour)
 NOVIDADES = [
+    ("1.7.3", [
+        ("Fechar ou deixar em segundo plano",
+         "Ao clicar no X da janela, o ColdMonitor pergunta se continua em segundo plano, de olho nas "
+         "temperaturas, ou se fecha de vez. Dá para lembrar a escolha e mudar depois em Configurações."),
+        ("Aceite dos riscos dos testes",
+         "Antes do primeiro teste de cada tipo, o botão Iniciar só libera depois de marcar que você leu e "
+         "entendeu os riscos. O aceite fica salvo, mesmo depois de atualizar."),
+    ], None),
     ("1.7.2", [
         ("Tour mais completo",
          "O tour agora tem um passo para a aba Upgrades e mostra as Configurações: onde ficam os números, "

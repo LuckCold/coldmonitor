@@ -53,7 +53,7 @@ from PIL import ImageTk
 from PIL import Image, ImageDraw, ImageFont
 
 NOME_APP = "ColdMonitor"
-VERSAO = "1.7.2"
+VERSAO = "1.7.3"
 _mutex = None  # trava de instancia unica (criada no __main__)
 CONGELADO = getattr(sys, "frozen", False)  # rodando como .exe do PyInstaller
 BASE = Path(sys.executable).parent if CONGELADO else Path(__file__).resolve().parent
@@ -101,6 +101,8 @@ DEFAULTS = {
     # Onde mostrar as metricas: "barra" (texto fixo na barra de tarefas)
     # ou "bandeja" (icones perto do relogio, so quando minimizado)
     "exibicao": "barra",
+    # Ao clicar no X da janela: "perguntar", "minimizar" (continua monitorando) ou "sair"
+    "ao_fechar": "perguntar",
     # Opcoes: cpu_temp, gpu_temp, cpu_uso, gpu_uso, ram
     "metricas": ["cpu_temp", "cpu_uso", "gpu_temp", "gpu_uso"],
     "barra_margem_direita": 12,  # distancia (px) ate os icones perto do relogio
@@ -267,11 +269,28 @@ def load_config():
 
 
 def save_config(cfg):
+    """Grava num arquivo temporario e troca de uma vez: se o PC desligar no meio (num teste de estresse,
+    por exemplo), fica o arquivo antigo inteiro, nunca um pela metade."""
+    tmp = CONFIG_FILE.with_name(CONFIG_FILE.name + ".tmp")
     try:
         CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-        CONFIG_FILE.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(json.dumps(cfg, indent=2, ensure_ascii=False))
+            f.flush()
+            os.fsync(f.fileno())
+        for tentativa in range(10):   # o antivirus ou outra leitura pode prender o arquivo por um instante
+            try:
+                os.replace(tmp, CONFIG_FILE)
+                break
+            except PermissionError:
+                if tentativa == 9:
+                    raise
+                time.sleep(0.05)
     except OSError:
-        pass
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
 
 
 def num(text):
@@ -1296,7 +1315,7 @@ class App:
                                 self.cfg["overlay_opacidade"], self.cfg.get("overlay_livre"))
         threading.Thread(target=escutar_atalho, args=(self.q,), daemon=True).start()
         root.bind("<Unmap>", self.on_unmap)
-        root.protocol("WM_DELETE_WINDOW", self.sair)
+        root.protocol("WM_DELETE_WINDOW", self.ao_fechar_janela)
         self.aplicar_exibicao()
         self.root.after(500, self.loop_barra)
 
@@ -1740,6 +1759,77 @@ class App:
         self.root.deiconify()
         self.root.lift()
         self.root.focus_force()
+
+    def ao_fechar_janela(self):
+        """X da janela: pergunta (ou usa a escolha lembrada) entre minimizar e fechar de vez."""
+        escolha = self.cfg.get("ao_fechar", "perguntar")
+        if escolha == "minimizar":
+            self.root.iconify()   # on_unmap leva para a barra de tarefas ou para perto do relogio
+        elif escolha == "sair":
+            self.sair()
+        else:
+            self.dialogo_fechar()
+
+    def dialogo_fechar(self):
+        if getattr(self, "_win_fechar", None) and self._win_fechar.winfo_exists():
+            self._win_fechar.lift()
+            return
+        win = self._win_fechar = tk.Toplevel(self.root, bg=BG, padx=20, pady=16)
+        barra_titulo_escura(win)
+        win.title(t("Fechar o {app}", app=NOME_APP))
+        win.resizable(False, False)
+        win.transient(self.root)
+        if self.cfg.get("sempre_no_topo"):
+            win.attributes("-topmost", True)
+        tk.Label(win, text=t("Deixar o {app} rodando em segundo plano?", app=NOME_APP), bg=BG, fg=FG,
+                 font=("Segoe UI Semibold", 12), anchor="w").pack(fill="x")
+        if self.cfg["metricas"] and self.cfg["exibicao"] == "bandeja":
+            onde = t("Para abrir de novo, clique no ícone perto do relógio.")
+        elif self.cfg["metricas"]:
+            onde = t("Os números continuam na barra de tarefas: clique neles para abrir de novo, ou use o botão "
+                     "direito > Sair para fechar de vez.")
+        else:
+            onde = t("A janela fica minimizada na barra de tarefas.")
+        tk.Label(win, text=t("Em segundo plano, o ColdMonitor continua de olho nas temperaturas e avisa se algo "
+                             "esquentar. Fechado de vez, o monitoramento para até você abrir o app de novo.") + "\n\n" +
+                 onde, bg=BG, fg=TEXTO2, font=("Segoe UI", 9), justify="left", anchor="w",
+                 wraplength=440).pack(fill="x", pady=(6, 0))
+        if self.teste and self.teste.rodando:
+            tk.Label(win, text=t("Um teste de estabilidade está rodando. Em segundo plano ele continua; fechando de "
+                                 "vez, ele é interrompido."), bg=BG, fg=WARN, font=("Segoe UI", 9),
+                     justify="left", anchor="w", wraplength=440).pack(fill="x", pady=(8, 0))
+        lembrar = tk.BooleanVar(value=False)
+        tk.Checkbutton(win, text=t("Lembrar minha escolha (dá para mudar em Configurações)"), variable=lembrar,
+                       bg=BG, fg=FG, selectcolor=CARD, activebackground=BG, activeforeground=FG,
+                       font=("Segoe UI", 9)).pack(anchor="w", pady=(12, 0))
+
+        def escolher(opcao):
+            if lembrar.get():
+                self.cfg["ao_fechar"] = opcao
+                save_config(self.cfg)
+            win.destroy()
+            if opcao == "minimizar":
+                self.root.iconify()
+            else:
+                self.sair()
+
+        botoes = tk.Frame(win, bg=BG)
+        botoes.pack(fill="x", pady=(14, 0))
+        tk.Button(botoes, text=t("Deixar em segundo plano"), command=lambda: escolher("minimizar"), bg=PRIMARIO,
+                  fg=PRIMARIO_FG, relief="flat", activebackground=PRIMARIO_ATIVO, activeforeground=PRIMARIO_FG,
+                  font=("Segoe UI Semibold", 9), padx=14).pack(side="right")
+        tk.Button(botoes, text=t("Fechar de vez"), command=lambda: escolher("sair"), bg=BTN, fg=FG, relief="flat",
+                  activebackground=BTN_ATIVO, activeforeground=FG, font=("Segoe UI", 9),
+                  padx=14).pack(side="right", padx=(0, 6))
+        tk.Button(botoes, text=t("Cancelar"), command=win.destroy, bg=BG, fg=MUTED, relief="flat", bd=0,
+                  activebackground=BG, activeforeground=FG, font=("Segoe UI", 9)).pack(side="left")
+        win.bind("<Escape>", lambda e: win.destroy())
+        win.update_idletasks()   # centraliza sobre a janela principal
+        x = self.root.winfo_rootx() + (self.root.winfo_width() - win.winfo_reqwidth()) // 2
+        y = self.root.winfo_rooty() + (self.root.winfo_height() - win.winfo_reqheight()) // 3
+        win.geometry(f"+{max(0, x)}+{max(0, y)}")
+        win.grab_set()
+        win.focus_force()
 
     def sair(self):
         if self.teste:
@@ -3017,6 +3107,11 @@ class App:
         tk.Label(win, text=t("Você roda o teste por sua conta e risco. O ColdMonitor é gratuito e vem sem garantia."),
                  bg=BG, fg=MUTED, font=("Segoe UI", 9), justify="left", anchor="w",
                  wraplength=540).pack(fill="x", pady=(8, 0))
+        if ao_confirmar:
+            tk.Label(win, text=t("Para liberar o botão Iniciar, marque que leu e entendeu os riscos. Depois disso este "
+                                 "aviso não aparece mais para este teste, nem depois de atualizar; ele continua em Ver "
+                                 "os riscos."), bg=BG, fg=MUTED, font=("Segoe UI", 9), justify="left", anchor="w",
+                     wraplength=540).pack(fill="x", pady=(4, 0))
         rodape = tk.Frame(win, bg=BG)
         rodape.pack(fill="x", pady=(12, 0))
         estilo_b = dict(relief="flat", padx=14, font=("Segoe UI", 9))
@@ -3024,23 +3119,34 @@ class App:
             tk.Button(rodape, text=t("Fechar"), command=win.destroy, bg=BTN, fg=FG, activebackground=BTN_ATIVO,
                       activeforeground=FG, **estilo_b).pack(side="right")
             return
-        nao_mostrar = tk.BooleanVar(value=False)
-        tk.Checkbutton(rodape, text=t("Entendi, não mostrar de novo para este teste"), variable=nao_mostrar,
-                       bg=BG, fg=FG, selectcolor=CARD, activebackground=BG, activeforeground=FG,
-                       font=("Segoe UI", 9)).pack(side="left")
+        # o teste so comeca depois de marcar que entendeu; o aceite fica salvo e o aviso nao volta para este tipo
+        entendi = tk.BooleanVar(value=False)
+        tk.Checkbutton(rodape, text=t("Li e entendi os riscos"), variable=entendi,
+                       command=lambda: pintar(), bg=BG, fg=FG, selectcolor=CARD, activebackground=BG,
+                       activeforeground=FG, font=("Segoe UI Semibold", 9)).pack(side="left")
 
         def confirmar():
-            if nao_mostrar.get():
-                aceitos = set(self.cfg.get("teste_riscos_aceitos", []))
-                aceitos.add(tipo)
-                self.cfg["teste_riscos_aceitos"] = sorted(aceitos)
-                save_config(self.cfg)
+            if not entendi.get():
+                return
+            aceitos = set(self.cfg.get("teste_riscos_aceitos", []))
+            aceitos.add(tipo)
+            self.cfg["teste_riscos_aceitos"] = sorted(aceitos)
+            save_config(self.cfg)
             win.destroy()
             ao_confirmar()
 
-        tk.Button(rodape, text=t("Iniciar o teste"), command=confirmar, bg=PRIMARIO, fg=PRIMARIO_FG,
-                  activebackground=PRIMARIO_ATIVO, activeforeground=PRIMARIO_FG,
-                  **dict(estilo_b, font=("Segoe UI Semibold", 9))).pack(side="right")
+        iniciar = tk.Button(rodape, text=t("Iniciar o teste"), command=confirmar, relief="flat", padx=14,
+                            font=("Segoe UI Semibold", 9))
+        iniciar.pack(side="right")
+
+        def pintar():
+            if entendi.get():
+                iniciar.config(state="normal", bg=PRIMARIO, fg=PRIMARIO_FG, activebackground=PRIMARIO_ATIVO,
+                               activeforeground=PRIMARIO_FG, cursor="hand2")
+            else:
+                iniciar.config(state="disabled", bg=BTN, disabledforeground=MUTED, cursor="")
+
+        pintar()
         tk.Button(rodape, text=t("Cancelar"), command=win.destroy, bg=BTN, fg=FG, activebackground=BTN_ATIVO,
                   activeforeground=FG, **estilo_b).pack(side="right", padx=(0, 6))
         win.grab_set()
@@ -3747,6 +3853,11 @@ class App:
         tk.Checkbutton(dir_, text=t("Medir FPS e gargalo dos jogos da lista (PresentMon)"),
                        variable=medir, **estilo).pack(anchor="w", pady=(0, 8))
 
+        tk.Label(esq, text=t("Ao clicar no X da janela:"), bg=BG, fg=FG, font=fonte).pack(anchor="w", pady=(10, 0))
+        ao_fechar = tk.StringVar(value=self.cfg.get("ao_fechar", "perguntar"))
+        for valor, nome in (("perguntar", "Perguntar o que fazer"), ("minimizar", "Deixar em segundo plano"),
+                            ("sair", "Fechar de vez")):
+            tk.Radiobutton(esq, text=t(nome), value=valor, variable=ao_fechar, **estilo).pack(anchor="w")
         tk.Label(esq, text=t("Atualizações:"), bg=BG, fg=FG, font=fonte).pack(anchor="w", pady=(10, 0))
         avisar = tk.BooleanVar(value=self.cfg.get("verificar_atualizacao", True))
         tk.Checkbutton(esq, text=t("Avisar quando houver versão nova"), variable=avisar,
@@ -3773,6 +3884,7 @@ class App:
         def salvar():
             self.cfg["metricas"] = [k for k, v in vars_.items() if v.get()]
             self.cfg["exibicao"] = modo.get()
+            self.cfg["ao_fechar"] = ao_fechar.get()
             self.cfg["overlay"] = ov.get()
             self.cfg["jogos"] = [j.strip().lower() for j in jogos.get().split(",") if j.strip()]
             self.cfg["detectar_jogos"] = bool(detectar.get())
@@ -3878,7 +3990,7 @@ class App:
                          anchor="w", wraplength=500).pack(fill="x", padx=(18, 0))
         rodape = tk.Frame(win, bg=BG)
         rodape.pack(fill="x", pady=(12, 0))
-        acao = itens[0][2]
+        acao = next((i[2] for i in itens if i[2]), None)   # botao da versao mais nova que tiver um
         if acao:
             texto, aba = acao
             ir = self.iniciar_tour if aba is None else (lambda: self.abrir_aba(aba))

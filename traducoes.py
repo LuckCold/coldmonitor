@@ -1348,3 +1348,57 @@ ES.update({
     "Tour mais completo": "Un recorrido más completo",
     "O tour agora tem um passo para a aba Upgrades e mostra as Configurações: onde ficam os números, quais métricas aparecem e como ajustar o overlay nos jogos.": "El recorrido ahora tiene un paso para la pestaña Mejoras y muestra la Configuración: dónde van los números, qué métricas aparecen y cómo ajustar el overlay en los juegos.",
 })
+
+# Riscos: aceite obrigatorio
+EN.update({
+    "Li e entendi os riscos": "I have read and understood the risks",
+    "Para liberar o botão Iniciar, marque que leu e entendeu os riscos. Depois disso este aviso não aparece mais para este teste, nem depois de atualizar; ele continua em Ver os riscos.": "To enable the Start button, confirm that you have read and understood the risks. After that, this warning no longer shows for this test, not even after updating; it is still available under See the risks.",
+})
+ES.update({
+    "Li e entendi os riscos": "Leí y entendí los riesgos",
+    "Para liberar o botão Iniciar, marque que leu e entendeu os riscos. Depois disso este aviso não aparece mais para este teste, nem depois de atualizar; ele continua em Ver os riscos.": "Para habilitar el botón Iniciar, marca que leíste y entendiste los riesgos. Después, este aviso ya no aparece para esta prueba, ni siquiera tras actualizar; sigue disponible en Ver los riesgos.",
+})
+
+# Ao fechar a janela: segundo plano ou fechar de vez
+EN.update({
+    "Fechar o {app}": "Close {app}",
+    "Deixar o {app} rodando em segundo plano?": "Keep {app} running in the background?",
+    "Em segundo plano, o ColdMonitor continua de olho nas temperaturas e avisa se algo esquentar. Fechado de vez, o monitoramento para até você abrir o app de novo.": "In the background, ColdMonitor keeps watching the temperatures and warns you if something gets hot. Fully closed, monitoring stops until you open the app again.",
+    "Para abrir de novo, clique no ícone perto do relógio.": "To open it again, click the icon near the clock.",
+    "Os números continuam na barra de tarefas: clique neles para abrir de novo, ou use o botão direito > Sair para fechar de vez.": "The numbers stay on the taskbar: click them to open it again, or right-click > Exit to close it completely.",
+    "A janela fica minimizada na barra de tarefas.": "The window stays minimized on the taskbar.",
+    "Um teste de estabilidade está rodando. Em segundo plano ele continua; fechando de vez, ele é interrompido.": "A stability test is running. In the background it keeps going; closing completely stops it.",
+    "Lembrar minha escolha (dá para mudar em Configurações)": "Remember my choice (you can change it in Settings)",
+    "Deixar em segundo plano": "Keep in the background",
+    "Fechar de vez": "Close completely",
+    "Ao clicar no X da janela:": "When clicking the window's X:",
+    "Perguntar o que fazer": "Ask what to do",
+})
+ES.update({
+    "Fechar o {app}": "Cerrar {app}",
+    "Deixar o {app} rodando em segundo plano?": "¿Dejar {app} funcionando en segundo plano?",
+    "Em segundo plano, o ColdMonitor continua de olho nas temperaturas e avisa se algo esquentar. Fechado de vez, o monitoramento para até você abrir o app de novo.": "En segundo plano, ColdMonitor sigue vigilando las temperaturas y avisa si algo se calienta. Cerrado del todo, el monitoreo se detiene hasta que abras la app de nuevo.",
+    "Para abrir de novo, clique no ícone perto do relógio.": "Para abrirla de nuevo, haz clic en el ícono junto al reloj.",
+    "Os números continuam na barra de tarefas: clique neles para abrir de novo, ou use o botão direito > Sair para fechar de vez.": "Los números siguen en la barra de tareas: haz clic en ellos para abrirla de nuevo, o usa el botón derecho > Salir para cerrarla del todo.",
+    "A janela fica minimizada na barra de tarefas.": "La ventana queda minimizada en la barra de tareas.",
+    "Um teste de estabilidade está rodando. Em segundo plano ele continua; fechando de vez, ele é interrompido.": "Hay una prueba de estabilidad en curso. En segundo plano continúa; si cierras del todo, se interrumpe.",
+    "Lembrar minha escolha (dá para mudar em Configurações)": "Recordar mi elección (se puede cambiar en Configuración)",
+    "Deixar em segundo plano": "Dejar en segundo plano",
+    "Fechar de vez": "Cerrar del todo",
+    "Ao clicar no X da janela:": "Al hacer clic en la X de la ventana:",
+    "Perguntar o que fazer": "Preguntar qué hacer",
+})
+
+# Novidades da 1.7.3
+EN.update({
+    "Fechar ou deixar em segundo plano": "Close or keep in the background",
+    "Ao clicar no X da janela, o ColdMonitor pergunta se continua em segundo plano, de olho nas temperaturas, ou se fecha de vez. Dá para lembrar a escolha e mudar depois em Configurações.": "When you click the window's X, ColdMonitor asks whether to keep running in the background, watching the temperatures, or close completely. You can remember the choice and change it later in Settings.",
+    "Aceite dos riscos dos testes": "Accepting the test risks",
+    "Antes do primeiro teste de cada tipo, o botão Iniciar só libera depois de marcar que você leu e entendeu os riscos. O aceite fica salvo, mesmo depois de atualizar.": "Before the first test of each kind, the Start button only unlocks after you confirm you have read and understood the risks. The acceptance is saved, even after updating.",
+})
+ES.update({
+    "Fechar ou deixar em segundo plano": "Cerrar o dejar en segundo plano",
+    "Ao clicar no X da janela, o ColdMonitor pergunta se continua em segundo plano, de olho nas temperaturas, ou se fecha de vez. Dá para lembrar a escolha e mudar depois em Configurações.": "Al hacer clic en la X de la ventana, ColdMonitor pregunta si sigue en segundo plano, vigilando las temperaturas, o si se cierra del todo. Puedes recordar la elección y cambiarla luego en Configuración.",
+    "Aceite dos riscos dos testes": "Aceptación de los riesgos de las pruebas",
+    "Antes do primeiro teste de cada tipo, o botão Iniciar só libera depois de marcar que você leu e entendeu os riscos. O aceite fica salvo, mesmo depois de atualizar.": "Antes de la primera prueba de cada tipo, el botón Iniciar solo se habilita después de marcar que leíste y entendiste los riesgos. La aceptación queda guardada, incluso después de actualizar.",
+})
