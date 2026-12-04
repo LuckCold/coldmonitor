@@ -5,6 +5,15 @@ Fontes:
   - Temperatura da CPU: LibreHardwareMonitorLib.dll embutida (precisa de admin)
   - Uso de CPU, RAM e disco: psutil
 """
+import sys
+
+# Trabalhador do teste de estabilidade (estresse.py): o .exe e chamado de novo com esta opcao.
+# Fica antes de tudo: nao carrega a janela nem passa pela trava de "ja esta aberto".
+if __name__ == "__main__" and sys.argv[1:2] == ["--estresse-trabalho"]:
+    import estresse
+    estresse.trabalho(sys.argv[2:])
+    sys.exit(0)
+
 import csv
 import ctypes
 import ctypes.wintypes
@@ -27,6 +36,8 @@ import fps
 import idiomas
 import jogos as idjogos
 import apoio
+import estresse
+import novidades
 import pecas
 import tabela
 import upgrades
@@ -42,7 +53,7 @@ from PIL import ImageTk
 from PIL import Image, ImageDraw, ImageFont
 
 NOME_APP = "ColdMonitor"
-VERSAO = "1.6.0"
+VERSAO = "1.7.0"
 _mutex = None  # trava de instancia unica (criada no __main__)
 CONGELADO = getattr(sys, "frozen", False)  # rodando como .exe do PyInstaller
 BASE = Path(sys.executable).parent if CONGELADO else Path(__file__).resolve().parent
@@ -51,6 +62,7 @@ LHM_DIR = (Path(sys._MEIPASS) / "lhm") if CONGELADO else BASE / "tools" / "Libre
 # para sobreviver a atualizacoes e funcionar instalado em "Arquivos de Programas".
 DADOS = Path(os.environ.get("LOCALAPPDATA", BASE)) / NOME_APP if CONGELADO else BASE
 CONFIG_FILE = DADOS / "monitor_config.json"
+PASTA_LOGS_TESTE = DADOS / "testes"   # logs dos testes de estabilidade (os 50 mais recentes)
 LOG_DIR = DADOS / "logs"
 _RECURSOS = Path(sys._MEIPASS) if CONGELADO else BASE  # arquivos que vem junto com o programa
 PRESENTMON = (_RECURSOS / "presentmon" / "PresentMon.exe" if CONGELADO
@@ -198,6 +210,11 @@ _P, _E = PALETAS[TEMA], PALETAS["escuro"]
 BG, CARD, FG, MUTED = _P["BG"], _P["CARD"], _P["FG"], _P["MUTED"]
 OK, WARN, HOT, INFO = _P["OK"], _P["WARN"], _P["HOT"], _P["INFO"]  # frio, morno, quente
 CPU_COLOR, GPU_COLOR = _P["CPU"], _P["GPU"]
+CHAVE_TESTE = {"cpu": "teste_ultimo", "ram": "teste_ultimo_ram", "gpu": "teste_ultimo_gpu",  # ultimo resultado
+               "jogo": "teste_ultimo_jogo"}
+# resultados que sao "deu problema": o card mostra o aviso do log em destaque
+CHAVES_ERRO = ("instavel", "erro_inicio", "erro_teste", "quente_demais", "sem_sensor", "sem_memoria", "desligou",
+               "app_fechou")
 BTN, BTN_ATIVO, TEXTO2, APAGADO = _P["BTN"], _P["BTN_ATIVO"], _P["TEXTO2"], _P["APAGADO"]
 DESTAQUE, ABA_HOVER = _P["DESTAQUE"], _P["ABA_HOVER"]
 FAIXA, FAIXA_BTN, FAIXA_BTN_ATIVO = _P["FAIXA"], _P["FAIXA_BTN"], _P["FAIXA_BTN_ATIVO"]
@@ -211,12 +228,16 @@ def no_escuro(cor):
     return _PARA_ESCURO.get(cor, cor)
 
 
+PRIMEIRA_VEZ = False
+
+
 def load_config():
     if CONGELADO:
         try:
             migrar_dados_antigos()
         except OSError:
             pass
+    global PRIMEIRA_VEZ
     cfg = dict(DEFAULTS)
     salvo = {}
     if CONFIG_FILE.exists():
@@ -240,6 +261,7 @@ def load_config():
     cfg["overlay_itens"] = [k for k in cfg["overlay_itens"] if k in OVERLAY_ITENS]
     for antiga in ("bandeja", "abrir_lhm_ao_iniciar", "url_benchmarks"):  # opcoes que nao existem mais
         cfg.pop(antiga, None)
+    PRIMEIRA_VEZ = not salvo  # instalacao nova: mostra o tour em vez das novidades
     save_config(cfg)  # grava chaves novas que ainda nao existiam no arquivo
     return cfg
 
@@ -1067,7 +1089,8 @@ def desenhar_floco(canvas, cor, derretendo=False):
 class Card(tk.Frame):
     def __init__(self, master, titulo):
         super().__init__(master, bg=CARD, padx=16, pady=10)
-        tk.Label(self, text=t(titulo), bg=CARD, fg=MUTED, font=("Segoe UI", 10)).pack(anchor="w")
+        self.titulo = tk.Label(self, text=t(titulo), bg=CARD, fg=MUTED, font=("Segoe UI", 10))
+        self.titulo.pack(anchor="w")
         # Numeros em Bahnschrift (vem no Windows 10/11): estreita e firme, a "voz" do ColdMonitor
         self.valor = tk.Label(self, text="--", bg=CARD, fg=FG, font=("Bahnschrift SemiBold", 28))
         self.valor.pack(anchor="w")
@@ -1125,7 +1148,7 @@ class App:
         root.attributes("-topmost", self.cfg["sempre_no_topo"])
 
         # Barra inferior (botoes) ocupa a largura toda
-        barra = tk.Frame(root, bg=BG)
+        barra = self.barra_inferior = tk.Frame(root, bg=BG)
         barra.pack(side="bottom", fill="x", padx=16, pady=(0, 10))
 
         # Inteligencia: historico, diagnostico, energia, sessoes e tendencias
@@ -1184,7 +1207,8 @@ class App:
         self.abas = ttk.Notebook(direita)
         self.abas.pack(fill="both", expand=True)
         abas = {}
-        for nome in ("Saúde", "Meu PC", "Upgrades", "Sensores", "Jogos", "Energia"):
+        self.nomes_abas = ("Saúde", "Meu PC", "Upgrades", "Sensores", "Jogos", "Energia", "Testes")
+        for nome in self.nomes_abas:
             f = tk.Frame(self.abas, bg=BG, padx=4, pady=8)
             self.abas.add(f, text=t(nome))
             abas[nome] = f
@@ -1199,12 +1223,18 @@ class App:
         self.montar_detalhes(abas["Sensores"])
         self.montar_jogos(abas["Jogos"])
         self.montar_energia(abas["Energia"])
+        self.teste = None
+        self._teste_fim_em = 0
+        self.ultima_cpu_t = self.ultima_gpu_t = None
+        self.montar_testes(abas["Testes"])
+        root.after(2000, self.verificar_teste_interrompido)
+        root.after(1500, self.boas_vindas)
 
         esquerda = tk.Frame(root, bg=BG, width=540)
         esquerda.pack(side="left", fill="both", pady=(0, 0))
         root = esquerda  # o resto do layout antigo vai na coluna esquerda
 
-        grid = tk.Frame(root, bg=BG)
+        grid = self.grade_cards = tk.Frame(root, bg=BG)
         grid.pack(fill="x", padx=12, pady=(12, 6))
         self.c_cpu_t = Card(grid, "CPU  •  temperatura")
         self.c_gpu_t = Card(grid, "GPU  •  temperatura")
@@ -1712,6 +1742,8 @@ class App:
         self.root.focus_force()
 
     def sair(self):
+        if self.teste:
+            self.teste.limpar()  # nao deixa processos do teste rodando sozinhos
         self.bandeja.esconder()
         self.medidor.parar()
         try:
@@ -1726,7 +1758,11 @@ class App:
     # --- analises: diagnostico, energia, sessoes, tendencia
     def analisar(self, s, g, cpu_t, d):
         a = montar_amostra(time.time(), s, g, cpu_t, d["sensores"], d["jogo"], self.fps_atual)
-        self.hist.registrar(a)
+        # teste de estabilidade (e 1 min depois, esfriando): a carga e artificial, fica fora do historico
+        # e do diagnostico (senao viraria "RAM quase cheia" ou "CPU sempre a 100%")
+        em_teste = self.teste is not None or time.time() - self._teste_fim_em < 60
+        if not em_teste:
+            self.hist.registrar(a)
         if d["jogo"]:
             categoria = "jogos"
         elif not self.tela.ligada or self.tela.segundos_sem_uso() >= 300:
@@ -1738,7 +1774,8 @@ class App:
         if fim:
             notificar(t("{jogo} encerrado", jogo=fim["jogo"].replace(".exe", "")), texto_sessao(fim))
             self.atualizar_jogos()
-        self.diag.adicionar(a)
+        if not em_teste:
+            self.diag.adicionar(a)
 
         agora = time.time()
         if agora - self.ultimo_diag < 10:
@@ -2606,6 +2643,792 @@ class App:
                               f"{fps_med:.0f}" if fps_med else "--",
                               fmt(cmax), fmt(gmax), moeda(custo)))
 
+    # ------------------------------------------------------------ teste de estabilidade (CPU)
+    def montar_testes(self, pai):
+        from tkinter import ttk
+        seletor = tk.Frame(pai, bg=BG)
+        seletor.pack(fill="x", pady=(0, 8))
+        self.t_tipo = tk.StringVar(value=self.cfg.get("teste_tipo", "cpu"))
+        self.t_tipos = []
+        for valor, nome in (("cpu", "Processador"), ("ram", "Memória RAM"), ("gpu", "Placa de vídeo"),
+                            ("jogo", "Jogo (tudo junto)")):
+            rb = tk.Radiobutton(seletor, text=t(nome), variable=self.t_tipo, value=valor, indicatoron=0,
+                                command=self.trocar_tipo_teste, relief="flat", bd=0, padx=14, pady=4,
+                                selectcolor=PRIMARIO, activeforeground=FG, disabledforeground=MUTED,
+                                font=("Segoe UI Semibold", 9))
+            rb.pack(side="left", padx=(0, 6))
+            self.t_tipos.append((rb, valor))
+        self.t_titulo = tk.Label(pai, text="", bg=BG, fg=FG, font=("Segoe UI Semibold", 11), anchor="w")
+        self.t_titulo.pack(fill="x")
+        self.t_desc = tk.Label(pai, text="", bg=BG, fg=MUTED, font=("Segoe UI", 9), wraplength=600,
+                               justify="left", anchor="w")
+        self.t_desc.pack(fill="x", pady=(2, 6))
+
+        # aviso fixo: o teste leva a peca ao limite de proposito, e isso tem riscos
+        faixa = tk.Frame(pai, bg=CARD, padx=10, pady=6)
+        faixa.pack(fill="x", pady=(0, 8))
+        tk.Label(faixa, text="⚠", bg=CARD, fg=WARN, font=("Segoe UI", 12)).pack(side="left", padx=(0, 8))
+        tk.Button(faixa, text=t("Ver os riscos"), command=lambda: self.janela_riscos(self.t_tipo.get()),
+                  bg=BTN, fg=FG, relief="flat", activebackground=BTN_ATIVO, activeforeground=FG, padx=10,
+                  font=("Segoe UI", 9)).pack(side="right", padx=(8, 0))
+        tk.Label(faixa, text=t("O teste leva as peças ao limite de propósito. O PC pode travar, reiniciar, dar tela "
+                               "azul, esquentar muito ou desligar sozinho. Salve e feche tudo antes de começar."),
+                 bg=CARD, fg=WARN, font=("Segoe UI", 9), justify="left", anchor="w",
+                 wraplength=470).pack(side="left", fill="x", expand=True)
+
+        linha = tk.Frame(pai, bg=BG)
+        linha.pack(fill="x")
+        tk.Label(linha, text=t("Duração:"), bg=BG, fg=FG, font=("Segoe UI", 9)).pack(side="left")
+        self.t_duracao = tk.IntVar(value=self.cfg.get("teste_duracao", 10))
+        self.t_radios = []
+
+        def pintar_duracao():
+            self._pintar_botoes(self.t_radios, self.t_duracao.get())
+
+        for mins, nome in ((10, "Rápido"), (30, "Padrão"), (60, "Longo")):
+            rb = tk.Radiobutton(linha, text=t("{nome} ({min} min)", nome=t(nome), min=mins),
+                                variable=self.t_duracao, value=mins, indicatoron=0, command=pintar_duracao,
+                                relief="flat", bd=0, padx=10, pady=3, selectcolor=PRIMARIO,
+                                activeforeground=FG, disabledforeground=MUTED, font=("Segoe UI", 9))
+            rb.pack(side="left", padx=(8, 0))
+            self.t_radios.append((rb, mins))
+        pintar_duracao()
+        self.t_btn = tk.Button(linha, text=t("Iniciar teste"), command=self.alternar_teste,
+                               bg=PRIMARIO, fg=PRIMARIO_FG, relief="flat", activebackground=PRIMARIO_ATIVO,
+                               activeforeground=PRIMARIO_FG, font=("Segoe UI Semibold", 9), padx=14)
+        self.t_btn.pack(side="right")
+
+        estilo = ttk.Style(pai)
+        estilo.configure("Teste.Horizontal.TProgressbar", troughcolor=CARD, background=OK, bordercolor=CARD,
+                         lightcolor=OK, darkcolor=OK, thickness=6)
+        self.t_barra = ttk.Progressbar(pai, style="Teste.Horizontal.TProgressbar", maximum=1000)
+        self.t_barra.pack(fill="x", pady=(10, 2))
+        self.t_status = tk.Label(pai, text="", bg=BG, fg=MUTED, font=("Segoe UI", 9), anchor="w",
+                                 justify="left", wraplength=600)
+        self.t_status.pack(fill="x")
+
+        grade = tk.Frame(pai, bg=BG)
+        grade.pack(fill="x", pady=(6, 0))
+        self.t_cards = {}
+        for i, (chave, titulo) in enumerate((("tempo", "Tempo"), ("temp", "Temperatura"),
+                                             ("clock", "Frequência"), ("erros", "Erros de cálculo"))):
+            c = Card(grade, titulo)
+            c.grid(row=0, column=i, sticky="nsew", padx=3, pady=3)
+            grade.columnconfigure(i, weight=1, uniform="cards_teste")   # 4 colunas iguais
+            self.t_cards[chave] = c
+
+        legenda = tk.Frame(pai, bg=BG)
+        legenda.pack(fill="x", pady=(6, 0))
+        self.t_legenda_clock = []
+        for cor, nome in ((CPU_COLOR, "Temperatura da CPU"), (GPU_COLOR, "Temperatura da GPU"), (INFO, "Frequência"),
+                          (HOT, "Limite de segurança")):
+            q = tk.Label(legenda, text="■", bg=BG, fg=cor, font=("Segoe UI", 10))
+            q.pack(side="left", padx=(0, 3))
+            lb = tk.Label(legenda, text=t(nome), bg=BG, fg=TEXTO2, font=("Segoe UI", 9))
+            lb.pack(side="left", padx=(0, 12))
+            if nome == "Frequência":            # pelo nome: no tema escuro GPU_COLOR == INFO
+                self.t_legenda_clock = [(q, "■"), (lb, t(nome))]
+            elif nome == "Temperatura da GPU":
+                self.t_legenda_gpu = [(q, "■"), (lb, t(nome))]
+            elif nome == "Temperatura da CPU":
+                self.t_legenda_temp = lb
+        self.t_graf = tk.Canvas(pai, bg=CARD, height=120, highlightthickness=0)
+        self.t_graf.pack(fill="x", pady=(2, 0))
+        self.t_graf.bind("<Configure>", lambda e: self.desenhar_teste())
+
+        self.t_res = tk.Frame(pai, bg=CARD, padx=14, pady=10)
+        self.t_res.pack(fill="x", pady=(8, 0))
+        self.t_res_titulo = tk.Label(self.t_res, text="", bg=CARD, fg=FG, font=("Segoe UI Semibold", 10),
+                                     anchor="w")
+        self.t_res_titulo.pack(fill="x")
+        self.t_res_txt = tk.Label(self.t_res, text="", bg=CARD, fg=TEXTO2, font=("Segoe UI", 9),
+                                  anchor="w", justify="left", wraplength=580)
+        self.t_res_txt.pack(fill="x")
+        self.t_res_log = tk.Frame(self.t_res, bg=CARD)
+        self.t_res_log_txt = tk.Label(self.t_res_log, text="", bg=CARD, fg=WARN, font=("Segoe UI", 9), anchor="w",
+                                      justify="left", wraplength=580)
+        self.t_res_log_txt.pack(fill="x", pady=(6, 4))
+        botoes = tk.Frame(self.t_res_log, bg=CARD)
+        botoes.pack(anchor="w")
+        estilo_b = dict(bg=BTN, fg=FG, relief="flat", activebackground=BTN_ATIVO, activeforeground=FG, padx=10,
+                        font=("Segoe UI", 9))
+        tk.Button(botoes, text=t("Abrir o log"), command=self.abrir_log_teste, **estilo_b).pack(side="left")
+        tk.Button(botoes, text=t("Pasta dos logs"), command=self.abrir_pasta_logs,
+                  **estilo_b).pack(side="left", padx=(6, 0))
+        self.t_log_atual = None
+        self.trocar_tipo_teste()
+
+    @staticmethod
+    def _pintar_botoes(botoes, atual):
+        for b, valor in botoes:
+            ativo = valor == atual
+            b.config(bg=PRIMARIO if ativo else BTN, fg=PRIMARIO_FG if ativo else FG,
+                     activebackground=PRIMARIO_ATIVO if ativo else BTN_ATIVO)
+
+    def trocar_tipo_teste(self):
+        tipo = self.t_tipo.get()
+        self._pintar_botoes(self.t_tipos, tipo)
+        if tipo == "ram":
+            self.t_titulo.config(text=t("Teste de estabilidade da memória RAM"))
+            self.t_desc.config(text=t("Enche a memória livre com padrões conhecidos, espera e lê tudo de volta, "
+                                      "conferindo cada bit. Mostra se a RAM aguenta XMP/EXPO, timings ou um pente "
+                                      "novo sem corromper dados. Feche jogos e programas antes: só dá para testar "
+                                      "a memória que está livre."))
+            self.t_cards["clock"].titulo.config(text=t("Memória conferida"))
+            self.t_cards["erros"].titulo.config(text=t("Erros na memória"))
+        elif tipo == "gpu":
+            self.t_titulo.config(text=t("Teste de estabilidade da placa de vídeo"))
+            self.t_desc.config(text=t("Desenha uma imagem pesada sem parar, com a placa de vídeo em carga máxima, e "
+                                      "confere cada quadro pixel por pixel. Mostra se a GPU aguenta overclock, "
+                                      "undervolt ou o calor sem errar nem travar. Feche jogos antes. Para sozinho se "
+                                      "a GPU passar de {lim} °C.", lim=estresse.LIMITE_GPU))
+            self.t_cards["clock"].titulo.config(text=t("Consumo da GPU"))
+            self.t_cards["erros"].titulo.config(text=t("Erros na imagem"))
+        elif tipo == "jogo":
+            self.t_titulo.config(text=t("Teste de jogo: processador, placa de vídeo e RAM juntos"))
+            self.t_desc.config(text=t("Simula um jogo: a placa de vídeo desenha quadros, a CPU calcula e a RAM é "
+                                      "conferida ao mesmo tempo, alternando menu, carregamento, jogo e picos de "
+                                      "carga. Testa o que os testes separados não pegam: a fonte no consumo máximo e "
+                                      "o calor dentro do gabinete. Feche jogos antes. Para sozinho se a CPU passar "
+                                      "de {lc} °C ou a GPU de {lg} °C.", lc=estresse.LIMITE_SEGURANCA,
+                                      lg=estresse.LIMITE_GPU))
+            self.t_cards["clock"].titulo.config(text=t("Consumo CPU + GPU"))
+            self.t_cards["erros"].titulo.config(text=t("Erros"))
+        else:
+            self.t_titulo.config(text=t("Teste de estabilidade do processador"))
+            self.t_desc.config(text=t("Coloca todos os núcleos da CPU em carga máxima e confere cada conta. Mostra se "
+                                      "o PC aguenta overclock, undervolt ou um cooler novo sem errar nem esquentar "
+                                      "demais. Feche jogos e programas pesados antes. Para sozinho se a CPU passar "
+                                      "de {lim} °C.", lim=estresse.LIMITE_SEGURANCA))
+            self.t_cards["clock"].titulo.config(text=t("Frequência"))
+            self.t_cards["erros"].titulo.config(text=t("Erros de cálculo"))
+        self.t_cards["temp"].titulo.config(text=t("Temperatura CPU / GPU") if tipo == "jogo" else t("Temperatura"))
+        for w, texto in self.t_legenda_clock:
+            w.config(text="" if tipo != "cpu" else texto)
+        for w, texto in self.t_legenda_gpu:
+            w.config(text=texto if tipo == "jogo" else "")
+        self.t_legenda_temp.config(text=t("Temperatura da GPU") if tipo == "gpu" else t("Temperatura da CPU"))
+        self._serie_final = None
+        self._status_ocioso()
+        self.mostrar_ultimo_teste()
+        self.atualizar_tela_teste()
+
+    def _status_ocioso(self):
+        if self.t_tipo.get() != "ram":
+            self.t_status.config(text="", fg=MUTED)
+            return
+        vm = psutil.virtual_memory()
+        plano = estresse.plano_ram()
+        if plano:
+            self.t_status.config(text=t("Dá para testar cerca de {livre} GB dos {total} GB agora (o resto está em uso "
+                                        "pelo Windows e programas). Feche programas para testar mais.",
+                                        livre=n(plano[0] * plano[1] / 1024, 1), total=n(vm.total / 2**30, 0)),
+                                 fg=MUTED)
+        else:
+            self.t_status.config(text=t("Pouca memória livre agora para testar. Feche programas e tente de novo."),
+                                 fg=WARN)
+
+    def mostrar_ultimo_teste(self):
+        u = self.cfg.get(CHAVE_TESTE[self.t_tipo.get()])
+        if not u:
+            self.t_res_titulo.config(text=t("Nenhum teste feito ainda"), fg=FG)
+            self.t_res_txt.config(text=t("Comece pelo Rápido. Se passar e você quiser ter certeza (depois de mexer "
+                                         "em overclock, por exemplo), rode o Longo."))
+            return
+        titulo, texto, cor = self.textos_veredito(u["chave"], u)
+        self.t_res_titulo.config(text=t("Último teste ({data}): {titulo}", data=idiomas.data_hora(u["em"]),
+                                        titulo=titulo), fg=cor)
+        self.t_res_txt.config(text=texto)
+        self.mostrar_log_teste(u)
+
+    def mostrar_log_teste(self, u):
+        """Botoes do log no card do resultado; em resultado com problema, o aviso fica em destaque."""
+        log = u.get("log") if u else None
+        self.t_log_atual = log if log and os.path.exists(log) else None
+        if not self.t_log_atual:
+            self.t_res_log.pack_forget()
+            return
+        if u["chave"] in CHAVES_ERRO:
+            self.t_res_log_txt.config(text=t("O log com os detalhes do erro foi salvo em {arq}. Se precisar de "
+                                             "ajuda, mande este arquivo para o suporte.", arq=self.t_log_atual),
+                                      fg=WARN)
+        else:
+            self.t_res_log_txt.config(text=t("Log do teste: {arq}", arq=self.t_log_atual), fg=MUTED)
+        self.t_res_log.pack(fill="x")
+
+    def abrir_log_teste(self):
+        if self.t_log_atual and os.path.exists(self.t_log_atual):
+            os.startfile(self.t_log_atual)
+
+    def abrir_pasta_logs(self):
+        PASTA_LOGS_TESTE.mkdir(parents=True, exist_ok=True)
+        os.startfile(str(PASTA_LOGS_TESTE))
+
+    def _falha_no_app(self, contexto, tipo, teste=None):
+        """Erro no codigo do proprio ColdMonitor durante um teste: para tudo, salva o log e mostra."""
+        import traceback
+        tb = traceback.format_exc()
+        log = None
+        try:
+            if teste:
+                teste.parar("erro_interno")
+            log = estresse.log_excecao(PASTA_LOGS_TESTE, tipo, contexto, tb,
+                                       teste.inicio if teste else None, teste.segundos if teste else 0)
+        except Exception:
+            pass
+        if teste:
+            try:
+                teste.limpar()
+            except Exception:
+                pass
+        self.cfg[CHAVE_TESTE[tipo]] = {"em": time.time(), "tipo": tipo, "chave": "erro_teste", "min": 0,
+                                       "erro_msg": tb.strip().splitlines()[-1][:200], "log": log}
+        save_config(self.cfg)
+        self.teste = None
+        self._teste_fim_em = time.time()
+        self._reabrir_controles()
+        self.mostrar_ultimo_teste()
+
+    def _reabrir_controles(self):
+        self.t_btn.config(text=t("Iniciar teste"), bg=PRIMARIO, fg=PRIMARIO_FG, activebackground=PRIMARIO_ATIVO,
+                          activeforeground=PRIMARIO_FG)
+        for rb, _ in self.t_radios + self.t_tipos:
+            rb.config(state="normal")
+        self._status_ocioso()
+
+    def verificar_teste_interrompido(self):
+        """Ao abrir: um teste que ficou pela metade (PC desligou/reiniciou ou o app caiu)."""
+        try:
+            m = estresse.verificar_interrompido(CONFIG_FILE.parent)
+            if not m or m.get("tipo") not in CHAVE_TESTE:
+                return
+            log = estresse.log_interrompido(PASTA_LOGS_TESTE, m)
+        except Exception:
+            return
+        ult = m.get("ultima_leitura") or []
+        self.cfg[CHAVE_TESTE[m["tipo"]]] = {
+            "em": m.get("inicio") or time.time(), "tipo": m["tipo"],
+            "chave": "desligou" if m.get("reiniciou") else "app_fechou",
+            "min": round(((m.get("agora") or 0) - (m.get("inicio") or 0)) / 60, 1),
+            "temp_max": m.get("temp_max"), "temp_gpu_max": m.get("temp_gpu_max"), "watts_max": m.get("watts_max"),
+            "fase": m.get("fase"), "log": log}
+        save_config(self.cfg)
+        self.t_tipo.set(m["tipo"])
+        self.trocar_tipo_teste()
+        self.abas.select(len(self.abas.tabs()) - 1)   # abre na aba Testes, com o resultado e o log
+        if m.get("reiniciou"):
+            notificar(t("O PC desligou durante o teste"), t("Veja o resultado e o log na aba Testes do ColdMonitor."))
+
+    def alternar_teste(self):
+        if self.teste and self.teste.rodando:
+            self.teste.parar("usuario")
+            return
+        if self.teste:  # o anterior ainda conferindo o registro do Windows
+            return
+        aviso = None
+        mins, tipo = self.t_duracao.get(), self.t_tipo.get()
+        if tipo in ("gpu", "jogo") and self.ultima_gpu_t is None:
+            aviso = t("A temperatura da placa de vídeo não está sendo lida agora, e o teste só roda com ela (é o "
+                      "que faz ele parar se esquentar demais).")
+        elif tipo == "gpu":
+            pass
+        elif self.ultima_cpu_t is None:
+            aviso = t("A temperatura da CPU não está sendo lida agora, e o teste só roda com ela (é o que faz ele "
+                      "parar se esquentar demais).")
+            if not eh_admin():
+                aviso += " " + t("Abra o ColdMonitor como administrador.")
+        elif estresse.na_bateria():
+            aviso = t("Ligue o notebook na tomada: na bateria o processador trabalha limitado e o teste não diz "
+                      "nada.")
+        if aviso:
+            self.t_status.config(text=aviso, fg=WARN)
+            return
+        if tipo in self.cfg.get("teste_riscos_aceitos", []):
+            self._iniciar_teste(mins, tipo)
+        else:
+            self.janela_riscos(tipo, lambda: self._iniciar_teste(mins, tipo))
+
+    def janela_riscos(self, tipo, ao_confirmar=None):
+        """O que pode dar errado num teste de estresse. Com ao_confirmar, e a confirmacao antes de iniciar."""
+        if getattr(self, "_win_riscos", None) and self._win_riscos.winfo_exists():
+            self._win_riscos.destroy()
+        win = self._win_riscos = tk.Toplevel(self.root, bg=BG, padx=20, pady=14)
+        barra_titulo_escura(win)
+        win.title(t("Riscos do teste de estabilidade"))
+        win.resizable(False, False)
+        win.transient(self.root)
+        tk.Label(win, text=t("Antes de começar: o que pode acontecer"), bg=BG, fg=FG,
+                 font=("Segoe UI Semibold", 12), anchor="w").pack(fill="x")
+        tk.Label(win, text=t("O teste coloca a peça no limite de propósito, para achar o defeito antes que ele "
+                             "apareça no meio de um jogo ou trabalho. Isso tem riscos reais:"),
+                 bg=BG, fg=TEXTO2, font=("Segoe UI", 9), justify="left", anchor="w",
+                 wraplength=540).pack(fill="x", pady=(2, 8))
+        especificos = []
+        if tipo in ("gpu", "jogo"):
+            especificos.append((t("A tela pode piscar, ficar preta ou o driver de vídeo reiniciar"),
+                          t("Se a placa de vídeo errar, o Windows reinicia o driver: a tela some por alguns "
+                            "segundos e volta. Jogos e vídeos abertos podem fechar.")))
+        if tipo == "jogo":
+            especificos.append((t("É o teste mais pesado para a fonte"),
+                          t("Processador e placa de vídeo no máximo ao mesmo tempo: é a situação em que uma fonte "
+                            "fraca mais desliga o PC.")))
+        if tipo == "ram":
+            especificos.append((t("Programas abertos podem ficar lentos ou fechar"),
+                          t("O teste ocupa quase toda a memória livre. O Windows pode ficar lento por alguns "
+                            "segundos ou fechar um programa por falta de memória.")))
+        itens = [
+            (t("O PC pode travar, reiniciar sozinho ou dar tela azul"),
+             t("É justamente o que o teste procura: uma peça instável (overclock, undervolt, XMP/EXPO ou com "
+               "defeito) falha com a carga. Tudo o que não estiver salvo se perde, e um arquivo que estava sendo "
+               "gravado na hora pode corromper.")),
+            (t("As peças vão esquentar muito"),
+             t("A CPU pode passar de 90 °C, o gabinete esquenta e o notebook fica quente ao toque. O ColdMonitor "
+               "para o teste sozinho se a CPU passar de {lc} °C ou a GPU de {lg} °C, mas isso não substitui um "
+               "cooler adequado.", lc=estresse.LIMITE_SEGURANCA, lg=estresse.LIMITE_GPU)),
+            (t("O PC pode desligar de repente"),
+             t("Uma fonte fraca, velha ou de baixa qualidade pode não aguentar o consumo máximo e desligar o PC. "
+               "Em fontes ruins, isso pode chegar a danificar a própria fonte ou outras peças.")),
+        ]
+        itens += especificos + [
+            (t("Uma peça que já está com defeito pode parar de vez"),
+             t("O teste não estraga uma peça boa, mas uma peça que já está falhando (fonte, memória, placa de "
+               "vídeo, SSD) pode apresentar o defeito de forma definitiva durante a carga.")),
+            (t("Barulho, lentidão e mais consumo de energia"),
+             t("As ventoinhas giram no máximo e o PC fica lento para outras tarefas enquanto o teste roda.")),
+        ]
+        lista = tk.Frame(win, bg=CARD, padx=12, pady=8)
+        lista.pack(fill="x")
+        for titulo, texto in itens:
+            tk.Label(lista, text="⚠  " + titulo, bg=CARD, fg=WARN, font=("Segoe UI Semibold", 9),
+                     anchor="w").pack(fill="x", pady=(4, 0))
+            tk.Label(lista, text=texto, bg=CARD, fg=TEXTO2, font=("Segoe UI", 9), justify="left", anchor="w",
+                     wraplength=510).pack(fill="x", padx=(22, 0))
+        tk.Label(win, text=t("Antes de começar"), bg=BG, fg=FG, font=("Segoe UI Semibold", 10),
+                 anchor="w").pack(fill="x", pady=(10, 2))
+        tk.Label(win, text=t("• Salve e feche tudo o que estiver aberto.\n"
+                             "• Notebook: na tomada e sobre uma superfície dura (nunca na cama ou no colo).\n"
+                             "• Fique por perto, principalmente nos primeiros minutos.\n"
+                             "• Cheiro de queimado, estalo, barulho estranho ou tela com defeito: clique em "
+                             "Parar teste na hora ou desligue o PC."),
+                 bg=BG, fg=TEXTO2, font=("Segoe UI", 9), justify="left", anchor="w",
+                 wraplength=540).pack(fill="x")
+        tk.Label(win, text=t("Você roda o teste por sua conta e risco. O ColdMonitor é gratuito e vem sem garantia."),
+                 bg=BG, fg=MUTED, font=("Segoe UI", 9), justify="left", anchor="w",
+                 wraplength=540).pack(fill="x", pady=(8, 0))
+        rodape = tk.Frame(win, bg=BG)
+        rodape.pack(fill="x", pady=(12, 0))
+        estilo_b = dict(relief="flat", padx=14, font=("Segoe UI", 9))
+        if not ao_confirmar:
+            tk.Button(rodape, text=t("Fechar"), command=win.destroy, bg=BTN, fg=FG, activebackground=BTN_ATIVO,
+                      activeforeground=FG, **estilo_b).pack(side="right")
+            return
+        nao_mostrar = tk.BooleanVar(value=False)
+        tk.Checkbutton(rodape, text=t("Entendi, não mostrar de novo para este teste"), variable=nao_mostrar,
+                       bg=BG, fg=FG, selectcolor=CARD, activebackground=BG, activeforeground=FG,
+                       font=("Segoe UI", 9)).pack(side="left")
+
+        def confirmar():
+            if nao_mostrar.get():
+                aceitos = set(self.cfg.get("teste_riscos_aceitos", []))
+                aceitos.add(tipo)
+                self.cfg["teste_riscos_aceitos"] = sorted(aceitos)
+                save_config(self.cfg)
+            win.destroy()
+            ao_confirmar()
+
+        tk.Button(rodape, text=t("Iniciar o teste"), command=confirmar, bg=PRIMARIO, fg=PRIMARIO_FG,
+                  activebackground=PRIMARIO_ATIVO, activeforeground=PRIMARIO_FG,
+                  **dict(estilo_b, font=("Segoe UI Semibold", 9))).pack(side="right")
+        tk.Button(rodape, text=t("Cancelar"), command=win.destroy, bg=BTN, fg=FG, activebackground=BTN_ATIVO,
+                  activeforeground=FG, **estilo_b).pack(side="right", padx=(0, 6))
+        win.grab_set()
+
+    def _iniciar_teste(self, mins, tipo):
+        if self.teste:
+            return
+        teste = estresse.TesteCPU(mins * 60, tipo=tipo, pasta_registro=CONFIG_FILE.parent,
+                                  limite=estresse.LIMITE_GPU if tipo == "gpu" else estresse.LIMITE_SEGURANCA)
+        try:
+            teste.iniciar()
+        except ValueError:  # RAM: pouca memoria livre
+            teste.limpar()
+            self.t_status.config(text=t("Pouca memória livre agora para testar. Feche programas e tente de novo."),
+                                 fg=WARN)
+            return
+        except Exception:
+            self._falha_no_app("ao iniciar o teste", tipo, teste)
+            return
+        self.teste = teste
+        self.cfg["teste_duracao"], self.cfg["teste_tipo"] = mins, tipo
+        save_config(self.cfg)
+        self.t_btn.config(text=t("Parar teste"), bg=BTN, fg=FG, activebackground=BTN_ATIVO, activeforeground=FG)
+        for rb, _ in self.t_radios + self.t_tipos:
+            rb.config(state="disabled")
+        self.t_res_titulo.config(text=t("Teste em andamento"), fg=FG)
+        self.t_res_txt.config(text=t("O ColdMonitor fica de olho na temperatura e para o teste na hora se algo sair "
+                                     "do normal. Fique por perto, principalmente nos primeiros minutos."))
+        self._tick_teste()
+
+    def _tick_teste(self):
+        teste = self.teste
+        if not teste:
+            return
+        try:
+            self._passo_teste(teste)
+        except Exception:
+            self._falha_no_app("durante o teste", teste.tipo, teste)
+
+    def _passo_teste(self, teste):
+        if teste.rodando:
+            # sem leitura nova ha 5 s (sensor parou?): conta como "sem temperatura" para a trava de seguranca
+            ultima = teste.serie[-1][0] if teste.serie else 0
+            if time.time() - teste.inicio - ultima > 5:
+                teste.amostra(None)
+        self.atualizar_tela_teste()
+        if teste.rodando or teste.whea is None:
+            self.root.after(1000, self._tick_teste)
+            return
+        if teste.tipo == "gpu":
+            chave, d = teste.veredito(self.cfg["limite_gpu"])
+        else:
+            chave, d = teste.veredito(self.cfg["limite_cpu"], self.cfg["limite_gpu"])
+        try:
+            log = teste.salvar_log(PASTA_LOGS_TESTE, chave, d)
+        except Exception:
+            log = None
+        self.cfg[CHAVE_TESTE[teste.tipo]] = {
+            "em": time.time(), "tipo": teste.tipo, "chave": chave, "min": round(d["decorrido"] / 60, 1),
+            "total_min": round(d["total"] / 60), "temp_max": d["temp_max"], "erros": d["erros"],
+            "nucleos_erro": d["nucleos_erro"], "whea": list(d["whea"] or (0, 0)), "queda": d["queda"],
+            "falha": teste.motivo == "falha", "gb": round(d["gb"], 1), "mb_total": d["mb_total"],
+            "quadros": d["iteracoes"], "pixels": d["pixels"], "gpu_nome": d["gpu_nome"], "erro_msg": d["erro_msg"],
+            "gpu_api": d["gpu_api"], "log": log, "excecao": d["excecao"],
+            "temp_gpu_max": d["temp_gpu_max"], "watts_max": d["watts_max"], "erros_por_peca": d["erros_por_peca"],
+            "peca_quente": d["peca_quente"], "fps_med": d["fps_med"], "fps_1low": d["fps_1low"],
+            "queda_fps": d["queda_fps"],
+        }
+        if teste.tipo == "jogo":
+            self.cfg[CHAVE_TESTE["jogo"]]["quadros"] = d["quadros"]
+        save_config(self.cfg)
+        teste.limpar()
+        self.teste = None
+        self._teste_fim_em = time.time()
+        self._reabrir_controles()
+        self.mostrar_ultimo_teste()
+        self._serie_final = teste.serie  # o grafico continua mostrando o teste que acabou
+        self.desenhar_teste()
+
+    def atualizar_tela_teste(self):
+        teste = self.teste
+        if not teste:
+            for c in self.t_cards.values():
+                c.set("--", "")
+            self.t_barra["value"] = 0
+            return
+        e = teste.estado()
+        mm = lambda s: f"{int(s) // 60}:{int(s) % 60:02d}"
+        self.t_barra["value"] = min(1000, e["decorrido"] / e["total"] * 1000)
+        self.t_cards["tempo"].set(mm(e["decorrido"]), t("de {total}", total=mm(e["total"])))
+        jogo = teste.tipo == "jogo"
+        if jogo:
+            if e["temp"] is not None and e["temp_gpu"] is not None:
+                pior = max(e["temp"] - self.cfg["limite_cpu"], e["temp_gpu"] - self.cfg["limite_gpu"])
+                self.t_cards["temp"].set(f"{e['temp']:.0f}° / {e['temp_gpu']:.0f}°",
+                                         t("máx. {a}° / {b}°", a=f"{e['temp_max']:.0f}", b=f"{e['temp_gpu_max']:.0f}"),
+                                         self.cor_temp(pior, 0))
+        elif e["temp"] is not None:
+            self.t_cards["temp"].set(f"{e['temp']:.0f} °C", t("máx. {v} °C", v=f"{e['temp_max']:.0f}"),
+                                     self.cor_temp(e["temp"], self.cfg["limite_gpu" if teste.tipo == "gpu"
+                                                                       else "limite_cpu"]))
+        ult = teste.serie[-1] if teste.serie else None
+        ram, gpu = teste.tipo == "ram", teste.tipo == "gpu"
+        nome_gpu = (e["gpu_nome"] or "").split("/")[0]
+        if nome_gpu and e["gpu_api"]:
+            nome_gpu += f" ({e['gpu_api']})"   # DirectX 11, ou OpenGL quando o DirectX nao deu
+        fases = {"menu": t("menu"), "carregando": t("carregando"), "jogando": t("jogando"), "pico": t("pico de carga")}
+        if jogo:
+            if e["watts"]:
+                self.t_cards["clock"].set(f"{e['watts']:.0f} W", t("máx. {w} W", w=f"{e['watts_max']:.0f}"))
+            p = e["erros_por_peca"]
+            rodando = (t("{fps} quadros/s", fps=n(e["fps_med"], 0)) if e["fps_med"] else
+                       t("CPU {c} • RAM {r} • GPU {g}", c=p["cpu"], r=p["ram"], g=p["gpu"]))
+        elif gpu:
+            if ult and ult[3]:
+                self.t_cards["clock"].set(f"{ult[3]:.0f} W", t("uso {p}%", p=f"{ult[4]:.0f}") if ult[4] else "")
+            rodando = t("{q} quadros conferidos", q=f"{e['iteracoes']:,}".replace(",", "."))
+        elif ram:
+            self.t_cards["clock"].set(f"{n(e['gb'], 0)} GB", t("{gb} GB em teste", gb=n(e["mb_total"] / 1024, 1)))
+            rodando = t("{a} de {b} processos rodando", a=e["trabalhando"], b=e["nucleos"])
+        else:
+            if ult and ult[2]:
+                self.t_cards["clock"].set(f"{n(ult[2] / 1000, 2)} GHz", f"{ult[3]:.0f} W" if ult[3] else "")
+            rodando = t("{a} de {b} núcleos rodando", a=e["trabalhando"], b=e["nucleos"])
+        self.t_cards["erros"].set(str(e["erros"]), rodando, HOT if e["erros"] else OK)
+        if teste.rodando:
+            if jogo:
+                p = e["erros_por_peca"]
+                texto = t("Fase: {fase}  •  erros: CPU {c}, RAM {r}, GPU {g}", fase=fases.get(e["fase"], ""),
+                          c=p["cpu"], r=p["ram"], g=p["gpu"])
+                if nome_gpu:
+                    texto += "  •  " + nome_gpu
+            elif gpu:
+                texto = (t("Testando {gpu}...", gpu=nome_gpu) if nome_gpu else
+                         t("Preparando a placa de vídeo..."))
+            elif ram:
+                texto = t("Testando {mb} GB da RAM... {gb} GB lidos e conferidos até agora",
+                          mb=n(e["mb_total"] / 1024, 1), gb=n(e["gb"], 0))
+            else:
+                texto = t("Testando... {it} contas conferidas", it=f"{e['iteracoes']:,}".replace(",", "."))
+            self.t_status.config(text=texto, fg=MUTED)
+        elif teste.whea is None:
+            self.t_status.config(text=t("Conferindo os erros de hardware no registro do Windows..."), fg=MUTED)
+        self.desenhar_teste()
+
+    def desenhar_teste(self):
+        cv = self.t_graf
+        cv.delete("all")
+        serie = self.teste.serie if self.teste else getattr(self, "_serie_final", None)
+        w, h = cv.winfo_width(), cv.winfo_height()
+        if w < 50:
+            return
+        topo, base, esq, dir_ = 8, h - 16, 34, w - 8
+        tmin, tmax = 30, 100
+        y_t = lambda v: base - (min(max(v, tmin), tmax) - tmin) / (tmax - tmin) * (base - topo)
+        for grau in (40, 60, 80, 100):
+            y = y_t(grau)
+            cv.create_line(esq, y, dir_, y, fill=BTN)
+            cv.create_text(esq - 4, y, text=f"{grau}°", fill=MUTED, anchor="e", font=("Segoe UI", 8))
+        tipo_g = self.teste.tipo if self.teste else self.t_tipo.get()
+        limites = {"gpu": (estresse.LIMITE_GPU,), "jogo": (estresse.LIMITE_SEGURANCA, estresse.LIMITE_GPU)}
+        for lim in limites.get(tipo_g, (estresse.LIMITE_SEGURANCA,)):
+            cv.create_line(esq, y_t(lim), dir_, y_t(lim), fill=HOT, dash=(4, 3))
+        total = self.teste.segundos if self.teste else (serie[-1][0] if serie else 0)
+        if not serie or total <= 0:
+            cv.create_text(w / 2, h / 2, text=t("O gráfico aparece quando o teste começar"), fill=MUTED,
+                           font=("Segoe UI", 9))
+            return
+        x = lambda s: esq + min(s / total, 1) * (dir_ - esq)
+        cv.create_text(dir_, h - 2, text=f"{int(total) // 60} min", fill=MUTED, anchor="se", font=("Segoe UI", 8))
+        tipo = self.teste.tipo if self.teste else self.t_tipo.get()
+        clocks = [s[2] for s in serie if s[2]] if tipo == "cpu" else []
+        if len(clocks) > 1:
+            cmax = max(clocks) * 1.05
+            pts = [(x(s[0]), base - s[2] / cmax * (base - topo)) for s in serie if s[2]]
+            cv.create_line(*[c for p in pts for c in p], fill=INFO, width=1.5)
+            cv.create_text(pts[-1][0] - 4, pts[-1][1] - 2, text=f"{n(clocks[-1] / 1000, 2)} GHz", fill=INFO,
+                           anchor="se", font=("Segoe UI", 8))
+        pts_g = [(x(s[0]), y_t(s[5])) for s in serie if len(s) > 5 and s[5] is not None]
+        if len(pts_g) > 1:
+            cv.create_line(*[c for p in pts_g for c in p], fill=GPU_COLOR, width=2)
+        pts = [(x(s[0]), y_t(s[1])) for s in serie if s[1] is not None]
+        if len(pts) > 1:
+            cv.create_line(*[c for p in pts for c in p], fill=CPU_COLOR, width=2)
+            ultimo_t = [s[1] for s in serie if s[1] is not None][-1]
+            cv.create_text(pts[-1][0] - 4, pts[-1][1] - 2, text=f"{ultimo_t:.0f} °C", fill=CPU_COLOR,
+                           anchor="se", font=("Segoe UI Semibold", 8))
+
+    def textos_veredito(self, chave, u):
+        """(titulo, explicacao, cor) do resultado guardado em cfg['teste_ultimo']."""
+        tmax = f"{u['temp_max']:.0f}" if u.get("temp_max") is not None else "--"
+        queda = u.get("queda")
+        if chave == "erro_teste":
+            return (t("Erro no próprio teste"), t("O teste parou por um erro do ColdMonitor, não da sua peça ({msg}). "
+                                                  "Tente de novo; se repetir, mande o log para o suporte.",
+                                                  msg=u.get("excecao") or u.get("erro_msg") or "?"), WARN)
+        if chave == "desligou":
+            return (t("O PC desligou durante o teste"), t("O computador desligou ou reiniciou {min} min depois do "
+                                                          "início, sem o teste terminar. O mais comum é a fonte não "
+                                                          "aguentar o consumo (máximo registrado: {w} W) ou a peça "
+                                                          "estar instável. Se você não desligou o PC, confira a fonte "
+                                                          "e as temperaturas antes de jogar pesado.",
+                                                          min=n(u.get("min") or 0, 0),
+                                                          w=f"{u['watts_max']:.0f}" if u.get("watts_max") else "--"),
+                    HOT)
+        if chave == "app_fechou":
+            return (t("O teste não terminou"), t("O ColdMonitor fechou de repente {min} min depois do início do teste "
+                                                 "(o PC continuou ligado). Rode de novo; se repetir, mande o log para "
+                                                 "o suporte.", min=n(u.get("min") or 0, 0)), WARN)
+        if u.get("tipo") in ("ram", "gpu", "jogo"):
+            funcs = {"ram": self.textos_veredito_ram, "gpu": self.textos_veredito_gpu,
+                     "jogo": self.textos_veredito_jogo}
+            r = funcs[u["tipo"]](chave, u, tmax)
+            if r:
+                return r
+        if chave == "estavel":
+            return (t("Estável"), t("{min} min com todos os núcleos em carga máxima e nenhum erro de cálculo. "
+                                    "Temperatura máxima: {tmax} °C.", min=n(u["min"], 0), tmax=tmax), OK)
+        if chave == "estavel_quente":
+            partes = [t("Nenhum erro de cálculo em {min} min, mas o processador sofreu com o calor.",
+                        min=n(u["min"], 0))]
+            if u.get("temp_max") is not None and u["temp_max"] >= self.cfg["limite_cpu"]:
+                partes.append(t("Chegou a {tmax} °C (seu limite de alerta é {lim} °C).", tmax=tmax,
+                                lim=self.cfg["limite_cpu"]))
+            if queda and queda >= 10:
+                partes.append(t("A frequência caiu {q}% no fim do teste: a CPU se segurou para não esquentar "
+                                "(thermal throttling).", q=f"{queda:.0f}"))
+            partes.append(t("Vale limpar a poeira, trocar a pasta térmica ou melhorar o cooler."))
+            return t("Estável, mas quente"), " ".join(partes), WARN
+        if chave == "instavel":
+            partes = []
+            if u.get("erros"):
+                nuc = ", ".join(str(i) for i in u.get("nucleos_erro") or [])
+                partes.append(t("{erros} erro(s) de cálculo", erros=u["erros"]) +
+                              (" " + t("nos núcleos {nuc}", nuc=nuc) if nuc else "") + ".")
+            corr, graves = (u.get("whea") or (0, 0))
+            if corr or graves:
+                partes.append(t("O Windows registrou {n} erro(s) de hardware durante o teste (WHEA).",
+                                n=corr + graves))
+            if u.get("falha"):
+                partes.append(t("Um dos processos do teste parou sozinho no meio da carga."))
+            partes.append(t("Se você mexeu em overclock ou undervolt, volte um passo (menos clock ou mais tensão) "
+                            "e teste de novo. Sem overclock, a causa pode ser calor, a fonte ou a própria CPU."))
+            return t("Instável"), " ".join(partes), HOT
+        if chave == "quente_demais":
+            return (t("Parado por segurança"), t("A CPU chegou a {tmax} °C. O cooler não está dando conta da carga "
+                                                 "máxima: confira se a ventoinha gira, limpe a poeira e troque a "
+                                                 "pasta térmica.", tmax=tmax), HOT)
+        if chave == "sem_sensor":
+            return (t("Parado: sem temperatura"), t("A temperatura da CPU deixou de ser lida no meio do teste, e ele "
+                                                    "não roda às cegas. Tente de novo com o ColdMonitor como "
+                                                    "administrador."), WARN)
+        if chave == "erro_inicio":
+            return (t("O teste não começou"), t("Os processos de cálculo não abriram. Tente de novo; se repetir, "
+                                                "o antivírus pode estar bloqueando o ColdMonitor."), WARN)
+        return (t("Interrompido"), t("Você parou o teste depois de {min} min, sem erros até ali. Temperatura máxima: "
+                                     "{tmax} °C.", min=n(u["min"], 0), tmax=tmax), MUTED)
+
+    def textos_veredito_gpu(self, chave, u, tmax):
+        """Textos proprios do teste de GPU; None = usa o texto comum (interrompido...)."""
+        nome = (u.get("gpu_nome") or "").split("/")[0] or t("a placa de vídeo")
+        if u.get("gpu_nome") and u.get("gpu_api"):
+            nome += f" ({u['gpu_api']})"
+        if chave == "estavel":
+            return (t("Estável"), t("{min} min com {gpu} em carga máxima e {q} quadros conferidos pixel por pixel, "
+                                    "sem nenhum erro. Temperatura máxima: {tmax} °C.", min=n(u["min"], 0), gpu=nome,
+                                    q=f"{u.get('quadros') or 0:,}".replace(",", "."), tmax=tmax), OK)
+        if chave == "estavel_quente":
+            return (t("Estável, mas quente"), t("Nenhum erro na imagem em {min} min, mas a GPU chegou a {tmax} °C (seu "
+                                                "limite de alerta é {lim} °C). Vale limpar a poeira das ventoinhas da "
+                                                "placa e melhorar a ventilação do gabinete.", min=n(u["min"], 0),
+                                                tmax=tmax, lim=self.cfg["limite_gpu"]), WARN)
+        if chave == "instavel":
+            partes = []
+            if u.get("erros"):
+                partes.append(t("{erros} quadro(s) com erro ({px} pixels diferentes do esperado).",
+                                erros=u["erros"], px=u.get("pixels") or 0))
+            corr, graves = (u.get("whea") or (0, 0))
+            if corr or graves:
+                partes.append(t("O Windows registrou {n} erro(s) de hardware durante o teste (WHEA).",
+                                n=corr + graves))
+            if u.get("falha"):
+                partes.append(t("O desenho parou no meio da carga (o driver de vídeo pode ter reiniciado)."))
+            partes.append(t("Se você fez overclock ou undervolt na placa (no MSI Afterburner, por exemplo), volte um "
+                            "passo e teste de novo. Sem overclock, a causa pode ser calor, a fonte ou a memória de "
+                            "vídeo."))
+            return t("Instável"), " ".join(partes), HOT
+        if chave == "quente_demais":
+            return (t("Parado por segurança"), t("A GPU chegou a {tmax} °C. As ventoinhas da placa não estão dando "
+                                                 "conta: confira se giram, limpe a poeira e melhore a ventilação do "
+                                                 "gabinete.", tmax=tmax), HOT)
+        if chave == "sem_sensor":
+            return (t("Parado: sem temperatura"), t("A temperatura da placa de vídeo deixou de ser lida no meio do "
+                                                    "teste, e ele não roda às cegas."), WARN)
+        if chave == "erro_inicio":
+            return (t("O teste não começou"), t("Não deu para usar a placa de vídeo nem pelo DirectX 11 nem pelo "
+                                                "OpenGL ({msg}). Atualize o driver de vídeo e tente de novo.",
+                                                msg=u.get("erro_msg") or "?"),
+                    WARN)
+        return None
+
+    def textos_veredito_jogo(self, chave, u, tmax):
+        """Textos do teste de jogo; None = usa o texto comum (interrompido, sem sensor...)."""
+        tg = f"{u['temp_gpu_max']:.0f}" if u.get("temp_gpu_max") is not None else "--"
+        w = f"{u['watts_max']:.0f}" if u.get("watts_max") else "--"
+        fps = ""
+        if u.get("fps_med"):
+            fps = " " + t("Quadros por segundo do teste: {m} de média, {b} no 1% mais lento.", m=n(u["fps_med"], 0),
+                          b=n(u.get("fps_1low") or 0, 0))
+        if chave == "estavel":
+            return (t("Estável"), t("{min} min simulando um jogo, sem nenhum erro na CPU, na RAM nem na placa de vídeo. "
+                                    "Máximas: CPU {tc} °C, GPU {tg} °C, consumo {w} W (CPU + GPU).",
+                                    min=n(u["min"], 0), tc=tmax, tg=tg, w=w) + fps, OK)
+        if chave == "estavel_quente":
+            partes = [t("Nenhum erro em {min} min, mas o PC sofreu com o calor: CPU até {tc} °C e GPU até {tg} °C "
+                        "(seus limites de alerta: {lc} °C e {lg} °C).", min=n(u["min"], 0), tc=tmax, tg=tg,
+                        lc=self.cfg["limite_cpu"], lg=self.cfg["limite_gpu"])]
+            if (u.get("queda_fps") or 0) >= 15:
+                partes.append(t("Os quadros por segundo caíram {q}% do começo para o fim: a placa perdeu desempenho "
+                                "com o calor.", q=f"{u['queda_fps']:.0f}"))
+            partes.append(t("Dentro do gabinete o calor de uma peça esquenta a outra: melhore a entrada e a saída de "
+                            "ar, limpe os filtros e as ventoinhas."))
+            return t("Estável, mas quente"), " ".join(partes) + fps, WARN
+        if chave == "instavel":
+            p = u.get("erros_por_peca") or {}
+            nomes = {"cpu": t("processador"), "ram": t("memória RAM"), "gpu": t("placa de vídeo")}
+            com_erro = [f"{nomes[k]} ({v})" for k, v in p.items() if v]
+            partes = []
+            if com_erro:
+                partes.append(t("Erros com tudo rodando junto: {lista}.", lista=", ".join(com_erro)))
+            corr, graves = (u.get("whea") or (0, 0))
+            if corr or graves:
+                partes.append(t("O Windows registrou {n} erro(s) de hardware durante o teste (WHEA).",
+                                n=corr + graves))
+            if u.get("falha"):
+                partes.append(t("Um dos processos do teste parou sozinho no meio da carga."))
+            partes.append(t("Se a peça passou no teste dela sozinha, o problema aparece com o PC inteiro em carga: "
+                            "costuma ser a fonte, o calor dentro do gabinete ou um overclock que só aguenta folgado. "
+                            "Rode o teste da peça com erro para confirmar."))
+            return t("Instável"), " ".join(partes), HOT
+        if chave == "quente_demais":
+            if u.get("peca_quente") == "gpu":
+                return (t("Parado por segurança"), t("A GPU chegou a {tg} °C com o PC inteiro em carga. Melhore a "
+                                                     "ventilação do gabinete e limpe as ventoinhas da placa.", tg=tg),
+                        HOT)
+            return (t("Parado por segurança"), t("A CPU chegou a {tc} °C com o PC inteiro em carga. O ar quente da "
+                                                 "placa de vídeo pode estar esquentando o processador: melhore a "
+                                                 "saída de ar do gabinete.", tc=tmax), HOT)
+        if chave == "sem_sensor":
+            return (t("Parado: sem temperatura"), t("A temperatura da CPU ou da placa de vídeo deixou de ser lida no "
+                                                    "meio do teste, e ele não roda às cegas."), WARN)
+        if chave == "erro_inicio":
+            return (t("O teste não começou"), t("Algum dos processos do teste não abriu ({msg}). Tente de novo; se "
+                                                "repetir, mande o log para o suporte.", msg=u.get("erro_msg") or "?"),
+                    WARN)
+        if chave == "sem_memoria":
+            return (t("Parado: a memória livre acabou"), t("Algum programa ocupou a memória durante o teste. Sem erros "
+                                                         "até ali. Feche programas e rode de novo."), WARN)
+        return None
+
+    def textos_veredito_ram(self, chave, u, tmax):
+        """Textos proprios do teste de RAM; None = usa o texto comum (interrompido, sem sensor...)."""
+        testado = n((u.get("mb_total") or 0) / 1024, 1)
+        if chave == "estavel":
+            return (t("Estável"), t("{testado} GB da RAM gravados e conferidos várias vezes em {min} min ({gb} GB "
+                                    "lidos ao todo), sem nenhum erro.", testado=testado, min=n(u["min"], 0),
+                                    gb=n(u.get("gb") or 0, 0)), OK)
+        if chave == "estavel_quente":
+            return (t("Estável, mas quente"), t("Nenhum erro na memória em {min} min, mas a CPU chegou a {tmax} °C "
+                                                "(seu limite de alerta é {lim} °C). Vale conferir a refrigeração.",
+                                                min=n(u["min"], 0), tmax=tmax, lim=self.cfg["limite_cpu"]), WARN)
+        if chave == "instavel":
+            partes = []
+            if u.get("erros"):
+                partes.append(t("{erros} erro(s) na memória: dados gravados voltaram diferentes.", erros=u["erros"]))
+            corr, graves = (u.get("whea") or (0, 0))
+            if corr or graves:
+                partes.append(t("O Windows registrou {n} erro(s) de hardware durante o teste (WHEA).",
+                                n=corr + graves))
+            if u.get("falha"):
+                partes.append(t("Um dos processos do teste parou sozinho no meio da carga."))
+            partes.append(t("Se você ativou XMP/EXPO ou mexeu em timings ou tensão da RAM, volte ao padrão (ou um "
+                            "passo) e teste de novo. Se continuar, teste um pente por vez para achar o defeituoso."))
+            return t("Instável"), " ".join(partes), HOT
+        if chave == "sem_memoria":
+            return (t("Parado: a memória livre acabou"), t("Algum programa ocupou a memória durante o teste, e ele parou "
+                                                         "antes de o Windows começar a usar o disco. Sem erros até "
+                                                         "ali. Feche programas e rode de novo."), WARN)
+        return None
+
     def montar_energia(self, pai):
         grade = tk.Frame(pai, bg=BG)
         grade.pack(fill="x")
@@ -2936,6 +3759,11 @@ class App:
         btn_procurar.pack(anchor="w", pady=(4, 0))
         tk.Label(esq, text=t("Versão instalada: {v}", v=VERSAO), bg=BG, fg=MUTED,
                  font=("Segoe UI", 9)).pack(anchor="w", pady=(2, 0))
+        ajuda = tk.Frame(esq, bg=BG)
+        ajuda.pack(anchor="w", pady=(6, 0))
+        for texto, acao in ((t("Ver o tour"), self.iniciar_tour), (t("Novidades desta versão"), self.janela_novidades)):
+            tk.Button(ajuda, text=texto, command=lambda a=acao: (win.destroy(), a()), bg=CARD, fg=FG, relief="flat",
+                      activebackground=BTN, activeforeground=FG, padx=8).pack(side="left", padx=(0, 6))
 
         def salvar():
             self.cfg["metricas"] = [k for k, v in vars_.items() if v.get()]
@@ -2998,6 +3826,263 @@ class App:
         subprocess.Popen(args, cwd=str(BASE))
         self.bandeja.esconder()
         self.root.destroy()
+
+    # --- boas-vindas: novidades depois de atualizar, tour na primeira vez
+    def boas_vindas(self):
+        if self.root.state() == "withdrawn":   # abriu escondido com o Windows: espera a janela aparecer
+            self.root.after(2000, self.boas_vindas)
+            return
+        vista = self.cfg.get("versao_vista")
+        if vista == VERSAO:
+            return
+        self.cfg["versao_vista"] = VERSAO
+        save_config(self.cfg)
+        if PRIMEIRA_VEZ:
+            self.iniciar_tour()
+            return
+        itens = novidades.pendentes(vista, VERSAO)
+        if itens:
+            self.janela_novidades(itens)
+
+    def abrir_aba(self, nome):
+        self.abas.select(self.nomes_abas.index(nome))
+
+    def janela_novidades(self, itens=None):
+        itens = itens or novidades.pendentes(None, VERSAO) or novidades.NOVIDADES[:1]
+        if getattr(self, "_win_novidades", None) and self._win_novidades.winfo_exists():
+            self._win_novidades.destroy()
+        win = self._win_novidades = tk.Toplevel(self.root, bg=BG, padx=20, pady=14)
+        barra_titulo_escura(win)
+        win.title(t("Novidades do {app}", app=NOME_APP))
+        win.resizable(False, False)
+        win.transient(self.root)
+        tk.Label(win, text="❄  " + t("Novidades da versão {v}", v=itens[0][0]), bg=BG, fg=FG,
+                 font=("Segoe UI Semibold", 13), anchor="w").pack(fill="x")
+        tk.Label(win, text=t("O que mudou desde a última vez que você abriu o {app}.", app=NOME_APP), bg=BG,
+                 fg=MUTED, font=("Segoe UI", 9), anchor="w").pack(fill="x", pady=(2, 10))
+        lista = tk.Frame(win, bg=CARD, padx=14, pady=10)
+        lista.pack(fill="x")
+        for versao, entradas, _ in itens:
+            if len(itens) > 1:
+                tk.Label(lista, text=t("Versão {v}", v=versao), bg=CARD, fg=MUTED, font=("Segoe UI Semibold", 9),
+                         anchor="w").pack(fill="x", pady=(6, 0))
+            for titulo, texto in entradas:
+                tk.Label(lista, text="•  " + t(titulo), bg=CARD, fg=OK, font=("Segoe UI Semibold", 10),
+                         anchor="w").pack(fill="x", pady=(6, 0))
+                tk.Label(lista, text=t(texto), bg=CARD, fg=TEXTO2, font=("Segoe UI", 9), justify="left",
+                         anchor="w", wraplength=500).pack(fill="x", padx=(18, 0))
+        rodape = tk.Frame(win, bg=BG)
+        rodape.pack(fill="x", pady=(12, 0))
+        acao = itens[0][2]
+        if acao:
+            texto, aba = acao
+            tk.Button(rodape, text=t(texto), command=lambda: (win.destroy(), self.abrir_aba(aba)), bg=PRIMARIO,
+                      fg=PRIMARIO_FG, relief="flat", activebackground=PRIMARIO_ATIVO, activeforeground=PRIMARIO_FG,
+                      font=("Segoe UI Semibold", 9), padx=14).pack(side="right")
+        tk.Button(rodape, text=t("Fechar"), command=win.destroy, bg=BTN, fg=FG, relief="flat",
+                  activebackground=BTN_ATIVO, activeforeground=FG, font=("Segoe UI", 9),
+                  padx=14).pack(side="right", padx=(0, 6))
+        win.update_idletasks()   # centraliza sobre a janela principal
+        x = self.root.winfo_rootx() + (self.root.winfo_width() - win.winfo_width()) // 2
+        y = self.root.winfo_rooty() + max(0, (self.root.winfo_height() - win.winfo_height()) // 3)
+        win.geometry(f"+{x}+{y}")
+        win.lift()
+        win.focus_force()
+
+    def _passos_tour(self):
+        """(alvo, aba, titulo, texto). Alvo None: bolha no meio da janela, sem destaque."""
+        aba = lambda nome: (lambda: self.abrir_aba(nome))  # noqa: E731
+        return [
+            (None, aba("Saúde"), t("Bem-vindo ao {app}", app=NOME_APP),
+             t("Um passeio rápido pelo que o app faz, em um minuto. Use os botões ou as setas do teclado; Esc "
+               "pula o tour.")),
+            (self.grade_cards, None, t("Seu PC agora"),
+             t("Temperatura e uso do processador e da placa de vídeo, memória e disco, atualizados o tempo todo. "
+               "Se a temperatura da CPU aparecer como \"--\", clique em Abrir como admin: o Windows só libera esse "
+               "sensor para o administrador.")),
+            (self.canvas, None, t("Os últimos 5 minutos"),
+             t("O gráfico mostra a temperatura da CPU e da GPU. As linhas tracejadas são os limites de alerta: "
+               "passou delas, o ColdMonitor avisa.")),
+            (self.abas, aba("Saúde"), t("Saúde"),
+             t("O diagnóstico em português: o que está bem, o que precisa de atenção e o que fazer. Depois de "
+               "limpar o PC ou trocar a pasta térmica, registre a manutenção e veja quantos °C você ganhou.")),
+            (self.abas, aba("Meu PC"), t("Meu PC e Upgrades"),
+             t("Todas as peças, a saúde dos discos e um resumo para colar no Discord. Em Upgrades, o ColdMonitor "
+               "descobre o que limita os seus jogos e sugere peças com o ganho estimado.")),
+            (self.abas, aba("Sensores"), t("Sensores"),
+             t("Todos os sensores do PC, um por um, para quem quer ver os detalhes.")),
+            (self.abas, aba("Jogos"), t("Jogos"),
+             t("FPS real, 1% low e o que limita cada jogo (CPU, GPU ou limite de FPS). Os jogos são reconhecidos "
+               "sozinhos, e o overlay aparece por cima do jogo: Ctrl + Shift + F10 mostra ou esconde.")),
+            (self.abas, aba("Energia"), t("Energia"),
+             t("Quanto o PC gasta em R$ por dia, por mês e por jogo, separado em jogos, uso normal e PC parado.")),
+            (self.abas, aba("Testes"), t("Testes"),
+             t("Testes de estabilidade do processador, da memória, da placa de vídeo ou de tudo junto, como num "
+               "jogo. Leia o aviso de riscos antes de rodar o primeiro.")),
+            (self.barra_inferior, None, t("Botões de baixo"),
+             t("Configurações: idioma, tema, o que aparece na barra de tarefas e o overlay. Fixar no topo deixa "
+               "a janela sempre à frente das outras.")),
+            (None, aba("Saúde"), t("Pronto!"),
+             t("Ao minimizar, o ColdMonitor continua de olho nas temperaturas pela barra de tarefas e avisa se "
+               "algo esquentar. Para ver este tour de novo: Configurações > Ver o tour.")),
+        ]
+
+    def iniciar_tour(self):
+        if getattr(self, "_tour", None):
+            return
+        self.restaurar()
+        self.root.update_idletasks()
+        chave = "#ff00fe"   # cor que vira buraco transparente no veu escuro
+        veu = tk.Toplevel(self.root, bg="#000000")
+        veu.overrideredirect(True)
+        veu.transient(self.root)
+        veu.attributes("-alpha", 0.62)
+        veu.attributes("-topmost", True)   # acima da janela mesmo com "Fixar no topo"; some se outro app vier
+        veu.attributes("-transparentcolor", chave)
+        tela_veu = tk.Canvas(veu, bg="#000000", highlightthickness=0, bd=0)
+        tela_veu.pack(fill="both", expand=True)
+        bolha = tk.Toplevel(self.root, bg=PRIMARIO)
+        bolha.overrideredirect(True)
+        bolha.transient(self.root)
+        bolha.attributes("-topmost", True)
+        dentro = tk.Frame(bolha, bg=CARD, padx=16, pady=12)
+        dentro.pack(padx=1, pady=1)
+        contador = tk.Label(dentro, text="", bg=CARD, fg=MUTED, font=("Segoe UI", 8), anchor="w")
+        contador.pack(fill="x")
+        titulo = tk.Label(dentro, text="", bg=CARD, fg=FG, font=("Segoe UI Semibold", 12), anchor="w")
+        titulo.pack(fill="x", pady=(2, 4))
+        texto = tk.Label(dentro, text="", bg=CARD, fg=TEXTO2, font=("Segoe UI", 9), justify="left", anchor="w",
+                         wraplength=320)
+        texto.pack(fill="x")
+        botoes = tk.Frame(dentro, bg=CARD)
+        botoes.pack(fill="x", pady=(12, 0))
+        tk.Button(botoes, text=t("Pular o tour"), command=lambda: self._tour_fim(), bg=CARD, fg=MUTED,
+                  relief="flat", activebackground=CARD, activeforeground=FG, bd=0, cursor="hand2",
+                  font=("Segoe UI", 9)).pack(side="left")
+        prox = tk.Button(botoes, text="", command=lambda: self._tour_ir(1), bg=PRIMARIO, fg=PRIMARIO_FG,
+                         relief="flat", activebackground=PRIMARIO_ATIVO, activeforeground=PRIMARIO_FG,
+                         font=("Segoe UI Semibold", 9), padx=14)
+        prox.pack(side="right")
+        volta = tk.Button(botoes, text=t("Voltar"), command=lambda: self._tour_ir(-1), bg=BTN, fg=FG,
+                          relief="flat", activebackground=BTN_ATIVO, activeforeground=FG, font=("Segoe UI", 9),
+                          padx=12)
+        volta.pack(side="right", padx=(0, 6))
+        for tecla, acao in (("<Right>", lambda e: self._tour_ir(1)), ("<Return>", lambda e: self._tour_ir(1)),
+                            ("<Left>", lambda e: self._tour_ir(-1)), ("<Escape>", lambda e: self._tour_fim())):
+            bolha.bind(tecla, acao)
+            veu.bind(tecla, acao)
+        tela_veu.bind("<Button-1>", lambda e: bolha.focus_force())
+        self._tour = {"i": 0, "passos": self._passos_tour(), "veu": veu, "tela": tela_veu, "bolha": bolha,
+                      "chave": chave, "contador": contador, "titulo": titulo, "texto": texto, "prox": prox,
+                      "volta": volta, "geo": None, "oculto": False}
+        self._tour_ir(0)
+        self.root.after(250, self._tour_seguir)
+
+    def _tour_ir(self, passo):
+        tour = self._tour
+        if not tour:
+            return
+        i = tour["i"] + passo
+        if i >= len(tour["passos"]):
+            self._tour_fim()
+            return
+        tour["i"] = i = max(0, i)
+        alvo, abrir, titulo, texto = tour["passos"][i]
+        if abrir:
+            abrir()
+        tour["contador"].config(text=t("{a} de {b}", a=i + 1, b=len(tour["passos"])))
+        tour["titulo"].config(text=titulo)
+        tour["texto"].config(text=texto)
+        ultimo = i == len(tour["passos"]) - 1
+        tour["prox"].config(text=t("Concluir") if ultimo else (t("Começar") if i == 0 else t("Próximo")))
+        if i == 0:
+            tour["volta"].pack_forget()
+        else:
+            tour["volta"].pack(side="right", padx=(0, 6))
+        self.root.update_idletasks()
+        self._tour_desenhar()
+
+    def _tour_desenhar(self):
+        tour = self._tour
+        r = self.root
+        rx, ry, rw, rh = r.winfo_rootx(), r.winfo_rooty(), r.winfo_width(), r.winfo_height()
+        tour["geo"] = (rx, ry, rw, rh)
+        veu, tela_veu, bolha = tour["veu"], tour["tela"], tour["bolha"]
+        tela_veu.delete("all")
+        alvo = tour["passos"][tour["i"]][0]
+        bolha.update_idletasks()
+        bw, bh = bolha.winfo_reqwidth(), bolha.winfo_reqheight()
+        if alvo is None:
+            bx, by = rx + (rw - bw) // 2, ry + (rh - bh) // 2
+        else:
+            m = 6
+            ax, ay = alvo.winfo_rootx() - m, alvo.winfo_rooty() - m
+            aw, ah = alvo.winfo_width() + 2 * m, alvo.winfo_height() + 2 * m
+            tela_veu.create_rectangle(ax - rx, ay - ry, ax - rx + aw, ay - ry + ah, fill=tour["chave"],
+                                      outline=tour["chave"])
+            # bolha do lado que couber: direita, esquerda, embaixo, em cima; senao no meio do destaque
+            gap = 14
+            opcoes = [(ax + aw + gap, ay), (ax - gap - bw, ay), (ax, ay + ah + gap), (ax, ay - gap - bh)]
+            bx, by = next(((x, y) for x, y in opcoes if x >= rx and x + bw <= rx + rw and y >= ry and
+                           y + bh <= ry + rh), (ax + (aw - bw) // 2, ay + (ah - bh) // 2))
+            bx = min(max(bx, rx + 8), rx + rw - bw - 8)
+            by = min(max(by, ry + 8), ry + rh - bh - 8)
+        for w, geo in ((veu, f"{rw}x{rh}+{rx}+{ry}"), (bolha, f"{bw}x{bh}+{bx}+{by}")):
+            # no Windows, lift() numa janela sem borda que ainda nao apareceu a joga para 0,0: posiciona,
+            # deixa aparecer e posiciona de novo antes de trazer para a frente
+            w.geometry(geo)
+            w.update_idletasks()
+            w.geometry(geo)
+            w.lift()
+        bolha.focus_force()
+
+    def _tour_seguir(self):
+        """Acompanha a janela: move junto, some se ela for minimizada e acaba se ela for escondida."""
+        tour = self._tour
+        if not tour:
+            return
+        estado = self.root.state()
+        if estado == "withdrawn":
+            self._tour_fim()
+            return
+        if estado == "iconic" or not self._app_em_frente():
+            if not tour["oculto"]:
+                tour["veu"].withdraw()
+                tour["bolha"].withdraw()
+                tour["oculto"] = True
+        else:
+            if tour["oculto"]:
+                tour["veu"].deiconify()
+                tour["bolha"].deiconify()
+                tour["oculto"] = False
+                tour["geo"] = None
+            r = self.root
+            if tour["geo"] != (r.winfo_rootx(), r.winfo_rooty(), r.winfo_width(), r.winfo_height()):
+                self._tour_desenhar()
+        self.root.after(250, self._tour_seguir)
+
+    @staticmethod
+    def _app_em_frente():
+        """A janela em primeiro plano e deste processo (a principal, o tour ou um dialogo)?"""
+        hwnd = _u32.GetForegroundWindow()
+        if not hwnd:
+            return True
+        pid = ctypes.wintypes.DWORD()
+        _u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        return pid.value == os.getpid()
+
+    def _tour_fim(self):
+        tour, self._tour = self._tour, None
+        if not tour:
+            return
+        for w in (tour["veu"], tour["bolha"]):
+            try:
+                w.destroy()
+            except tk.TclError:
+                pass
+        self.cfg["tour_visto"] = True
+        save_config(self.cfg)
+        self.abrir_aba("Saúde")
 
     # --- painel de detalhes (todos os sensores)
     def montar_detalhes(self, pai):
@@ -3213,6 +4298,17 @@ class App:
         if self.cfg["exibicao"] == "barra":
             self.barra_tarefas.atualizar(self.linhas_barra(s, g, cpu_t))
         self.extras = self.ler_extras(d["sensores"])
+        self.ultima_cpu_t = cpu_t
+        self.ultima_gpu_t = g["temp"] if g else None
+        if self.teste and self.teste.rodando:  # teste de estabilidade: cada leitura confere o limite
+            if self.teste.tipo == "gpu":
+                self.teste.amostra(self.ultima_gpu_t, None, g and g["watts"], g and g["uso"])
+            elif self.teste.tipo == "jogo":
+                self.teste.amostra(cpu_t, self.extras.get("cpu_clock"), self.extras.get("cpu_w"), s["cpu_uso"],
+                                   self.ultima_gpu_t, g and g["watts"])
+            else:
+                self.teste.amostra(cpu_t, self.extras.get("cpu_clock"), self.extras.get("cpu_w"),
+                                   s["cpu_uso"])
         self.overlay.atualizar(self.texto_overlay(s, g, cpu_t))
         if d["jogo"] and d["jogo"] not in self.lista_jogos():
             self.lembrar_jogo(d["jogo"])  # achado pela pasta de jogos (Steam, Epic...)

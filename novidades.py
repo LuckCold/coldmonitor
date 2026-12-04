@@ -1,0 +1,44 @@
+"""O que ha de novo em cada versao: aparece uma vez, na primeira abertura depois de atualizar.
+
+Para uma versao nova: acrescente uma entrada em NOVIDADES (a mais nova primeiro), com os textos em
+portugues, e as traducoes em traducoes.py. A entrada so aparece quando VERSAO (monitor_saude.py)
+chegar ao numero dela.
+"""
+
+# versao, itens (titulo, texto), botao de acao opcional (texto, aba que ele abre)
+NOVIDADES = [
+    ("1.7.0", [
+        ("Nova aba Testes: estabilidade do PC",
+         "Testes de processador, memória RAM e placa de vídeo, como os do OCCT. A peça fica em carga máxima e "
+         "cada resultado é conferido: mostra se o PC aguenta overclock, undervolt, XMP/EXPO ou o calor sem "
+         "errar nem travar."),
+        ("Teste de jogo: tudo junto",
+         "Processador, placa de vídeo e RAM trabalham ao mesmo tempo, como num jogo de verdade, com menu, "
+         "carregamento e picos de carga. Pega o que os testes separados não pegam: a fonte no consumo máximo e "
+         "o calor dentro do gabinete."),
+        ("Placa de vídeo com DirectX 11",
+         "O teste de placa de vídeo usa o DirectX 11 do Windows e passa para o OpenGL se precisar. Nada para "
+         "instalar."),
+        ("Segurança e log de erro",
+         "Os testes param sozinhos se a peça esquentar demais, e cada um grava um log. Se o PC desligar no "
+         "meio do teste, o ColdMonitor avisa na próxima vez que abrir e mostra o que aconteceu."),
+        ("Tour pelo app",
+         "Para rever o que cada parte do ColdMonitor faz: Configurações > Ver o tour."),
+    ], ("Abrir a aba Testes", "Testes")),
+]
+
+
+def _num(v):
+    try:
+        return tuple(int(p) for p in str(v).split("."))
+    except ValueError:
+        return (0,)
+
+
+def pendentes(vista, atual):
+    """Entradas a mostrar para quem viu 'vista' por ultimo e abriu 'atual'.
+
+    vista None (veio de uma versao sem este aviso): so a entrada da versao atual."""
+    if vista is None:
+        return [n for n in NOVIDADES if _num(n[0]) == _num(atual)]
+    return [n for n in NOVIDADES if _num(vista) < _num(n[0]) <= _num(atual)]

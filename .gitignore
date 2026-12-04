@@ -11,6 +11,8 @@ logs/
 *.log
 monitor_config.json
 historico.db
+testes/
+teste_em_andamento.json*
 idioma.txt
 
 # Binarios de terceiros (baixar conforme o README)
