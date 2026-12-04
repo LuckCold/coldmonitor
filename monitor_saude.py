@@ -53,7 +53,7 @@ from PIL import ImageTk
 from PIL import Image, ImageDraw, ImageFont
 
 NOME_APP = "ColdMonitor"
-VERSAO = "1.7.0"
+VERSAO = "1.7.1"
 _mutex = None  # trava de instancia unica (criada no __main__)
 CONGELADO = getattr(sys, "frozen", False)  # rodando como .exe do PyInstaller
 BASE = Path(sys.executable).parent if CONGELADO else Path(__file__).resolve().parent
@@ -2406,7 +2406,9 @@ class App:
         caixa = tk.Text(win, width=78, height=24, bg=CARD, fg=FG, relief="flat", wrap="word",
                         font=("Segoe UI", 10), padx=10, pady=8)
         # notas em Markdown do GitHub, sem os simbolos de formatacao
-        notas = re.sub(r"\*\*|`", "", info["notas"]) or t("(sem notas)")
+        notas = re.sub(r"\*\*|`", "", info["notas"]) or (
+            t("Veja o que mudou nesta versão na página do GitHub:\n{url}", url=info["pagina"])
+            if info.get("pagina") else t("(sem notas)"))
         caixa.insert("1.0", notas)
         caixa.config(state="disabled")
         caixa.pack(fill="both", expand=True)

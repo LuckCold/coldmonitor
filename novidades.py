@@ -38,7 +38,6 @@ def _num(v):
 def pendentes(vista, atual):
     """Entradas a mostrar para quem viu 'vista' por ultimo e abriu 'atual'.
 
-    vista None (veio de uma versao sem este aviso): so a entrada da versao atual."""
-    if vista is None:
-        return [n for n in NOVIDADES if _num(n[0]) == _num(atual)]
+    vista None: veio da 1.6.0 ou anterior (versoes sem este aviso), entao ve tudo depois dela."""
+    vista = vista or "1.6.0"
     return [n for n in NOVIDADES if _num(vista) < _num(n[0]) <= _num(atual)]

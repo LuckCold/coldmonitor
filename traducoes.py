@@ -1309,3 +1309,6 @@ ES.update({
     "Pronto!": "¡Listo!",
     "Ao minimizar, o ColdMonitor continua de olho nas temperaturas pela barra de tarefas e avisa se algo esquentar. Para ver este tour de novo: Configurações > Ver o tour.": "Al minimizar, ColdMonitor sigue vigilando las temperaturas desde la barra de tareas y avisa si algo se calienta. Para ver este recorrido de nuevo: Configuración > Ver el recorrido.",
 })
+
+EN["Veja o que mudou nesta versão na página do GitHub:\n{url}"] = "See what changed in this version on the GitHub page:\n{url}"
+ES["Veja o que mudou nesta versão na página do GitHub:\n{url}"] = "Mira lo que cambió en esta versión en la página de GitHub:\n{url}"

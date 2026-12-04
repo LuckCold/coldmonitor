@@ -11,10 +11,14 @@ import re
 import subprocess
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
 URL_API = "https://api.github.com/repos/LuckCold/coldmonitor/releases/latest"
+# Reserva sem a API: a pagina redireciona para .../releases/tag/vX.Y.Z (a API anonima aceita so 60
+# consultas por hora por IP, e muita operadora divide o mesmo IP entre varios clientes)
+URL_ULTIMA = "https://github.com/LuckCold/coldmonitor/releases/latest"
 # So baixa arquivos publicados neste endereco (evita seguir um link estranho)
 PREFIXO_DOWNLOAD = "https://github.com/LuckCold/coldmonitor/releases/download/"
 INTERVALO_S = 86400          # uma verificacao por dia
@@ -40,7 +44,43 @@ def _get(url, timeout, limite, agente):
 
 def verificar(versao_atual, timeout=15):
     """Retorna {versao, notas, pagina, url_exe, url_sha, tamanho} se houver versao mais nova
-    que versao_atual; senao None. Levanta excecao se nao conseguir consultar."""
+    que versao_atual; senao None. Levanta excecao se nao conseguir consultar.
+
+    Tenta a API do GitHub (traz as notas da versao); se ela recusar (limite de consultas por IP,
+    fora do ar), usa a pagina da ultima versao, sem as notas."""
+    try:
+        return _verificar_api(versao_atual, timeout)
+    except Exception as erro_api:
+        try:
+            return _verificar_pagina(versao_atual, timeout)
+        except Exception:
+            raise erro_api from None
+
+
+def _verificar_pagina(versao_atual, timeout):
+    agente = f"ColdMonitor/{versao_atual}"
+    req = urllib.request.Request(URL_ULTIMA, method="HEAD", headers={"User-Agent": agente})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        final = r.geturl()
+    m = re.fullmatch(re.escape(URL_ULTIMA.rsplit("/", 1)[0]) + r"/tag/(v?\d+\.\d+(?:\.\d+)?)", final)
+    if not m:
+        raise ValueError("nao achei a ultima versao na pagina do GitHub")
+    tag = m.group(1)
+    if versao_tupla(tag) <= versao_tupla(versao_atual):
+        return None
+    v = tag.lstrip("v")
+    base = f"{PREFIXO_DOWNLOAD}{tag}/ColdMonitor-Setup-{v}.exe"
+    try:  # so oferece se a versao tiver o instalador e o hash publicados
+        _get(base + ".sha256", timeout, 4096, agente)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise
+    return {"versao": v, "notas": "", "pagina": final, "url_exe": base, "url_sha": base + ".sha256",
+            "tamanho": 0}
+
+
+def _verificar_api(versao_atual, timeout):
     import json
     agente = f"ColdMonitor/{versao_atual}"
     rel = json.loads(_get(URL_API, timeout, 1_000_000, agente).decode("utf-8"))
