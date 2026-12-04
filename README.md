@@ -35,9 +35,19 @@ Grátis, sem anúncios e de código aberto.<br><br>
 - **Meu PC:** todas as peças, saúde dos discos e um resumo para colar no Discord ou em anúncios.
 - **Custo de energia em R$** por dia, mês e jogo, separado em jogos, uso normal e PC parado, com gráfico dos últimos 30 dias.
 
+**Testes de estabilidade** (aba Testes)
+- **Processador, memória RAM e placa de vídeo:** cada teste põe a peça em carga máxima e confere cada resultado, como o OCCT. Mostra se o PC aguenta overclock, undervolt, XMP/EXPO ou um cooler novo sem errar nem travar.
+- **Teste de jogo:** processador, placa de vídeo e RAM ao mesmo tempo, alternando menu, carregamento, jogo e picos de carga. Pega o que os testes separados não pegam: a fonte no consumo máximo e o calor dentro do gabinete, com FPS médio e 1% low.
+- **Placa de vídeo com DirectX 11** e OpenGL de reserva, os dois já vêm no Windows. Nada para instalar.
+- **Durações de 10, 30 ou 60 minutos**, com gráfico ao vivo de temperatura, frequência e consumo.
+- **Segurança:** para sozinho se a CPU passar de 95 °C ou a GPU de 90 °C, ou se a temperatura deixar de ser lida. Cada teste grava um log, e se o PC desligar no meio, o ColdMonitor avisa na próxima vez que abrir.
+
+> ⚠ **Os testes levam as peças ao limite de propósito.** Uma peça instável ou uma fonte fraca pode fazer o PC travar, reiniciar, dar tela azul ou desligar, e o que não estiver salvo se perde. Salve e feche tudo antes, deixe o notebook na tomada e fique por perto. O app mostra todos os riscos antes de cada teste.
+
 **No dia a dia**
 - **Tema Gelo (escuro), Geada (claro) ou automático**, seguindo o Windows.
 - **Atualização em um clique:** avisa quando sai versão nova e atualiza sem precisar baixar nada.
+- **Novidades e tour:** depois de atualizar, uma janela mostra o que mudou. Na primeira vez, um tour rápido mostra cada parte do app.
 - Português, inglês e espanhol.
 
 <p align="center">
@@ -105,7 +115,8 @@ Tudo fica no seu PC (`%LOCALAPPDATA%\ColdMonitor`). O ColdMonitor só se conecta
 - verificar uma vez por dia se há versão nova nesta página (dá para desligar em Configurações);
 - ao abrir a janela **Apoiar**, ler a meta atual (no máximo a cada 6 horas), do mesmo repositório da tabela.
 
-Nenhuma dessas consultas envia dados seus. A atualização só é instalada quando você clica em
+Os testes de estabilidade rodam só no seu PC, e os logs deles ficam na pasta `testes`, dentro da mesma
+pasta. Nenhuma dessas consultas envia dados seus. A atualização só é instalada quando você clica em
 **Atualizar agora**, e o arquivo baixado é conferido pelo SHA-256 antes de instalar.
 
 **Doações:** o QR Code do Pix é gerado no próprio PC, e PayPal e Buy Me a Coffee abrem no navegador.
