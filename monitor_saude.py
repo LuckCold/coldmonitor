@@ -53,7 +53,7 @@ from PIL import ImageTk
 from PIL import Image, ImageDraw, ImageFont
 
 NOME_APP = "ColdMonitor"
-VERSAO = "1.7.1"
+VERSAO = "1.7.2"
 _mutex = None  # trava de instancia unica (criada no __main__)
 CONGELADO = getattr(sys, "frozen", False)  # rodando como .exe do PyInstaller
 BASE = Path(sys.executable).parent if CONGELADO else Path(__file__).resolve().parent
@@ -3575,7 +3575,10 @@ class App:
                 c.create_text(x + larg / 2, h - 8, text=rotulo, fill=MUTED, font=("Segoe UI", 7))
 
     def config_exibicao(self):
-        win = tk.Toplevel(self.root, bg=BG, padx=16, pady=12)
+        if getattr(self, "_win_config", None) and self._win_config.winfo_exists():
+            self._win_config.lift()
+            return
+        win = self._win_config = tk.Toplevel(self.root, bg=BG, padx=16, pady=12)
         barra_titulo_escura(win)
         win.title(t("Configurações"))
         win.resizable(False, False)
@@ -3585,9 +3588,9 @@ class App:
                       activeforeground=FG, font=fonte)
         cols = tk.Frame(win, bg=BG)
         cols.pack(fill="both")
-        esq = tk.Frame(cols, bg=BG)
+        esq = self._cfg_esq = tk.Frame(cols, bg=BG)
         esq.pack(side="left", anchor="n", padx=(0, 24))
-        dir_ = tk.Frame(cols, bg=BG)
+        dir_ = self._cfg_dir = tk.Frame(cols, bg=BG)
         dir_.pack(side="left", anchor="n")
         li = tk.Frame(esq, bg=BG)
         li.pack(anchor="w", fill="x", pady=(0, 8))
@@ -3878,7 +3881,8 @@ class App:
         acao = itens[0][2]
         if acao:
             texto, aba = acao
-            tk.Button(rodape, text=t(texto), command=lambda: (win.destroy(), self.abrir_aba(aba)), bg=PRIMARIO,
+            ir = self.iniciar_tour if aba is None else (lambda: self.abrir_aba(aba))
+            tk.Button(rodape, text=t(texto), command=lambda: (win.destroy(), ir()), bg=PRIMARIO,
                       fg=PRIMARIO_FG, relief="flat", activebackground=PRIMARIO_ATIVO, activeforeground=PRIMARIO_FG,
                       font=("Segoe UI Semibold", 9), padx=14).pack(side="right")
         tk.Button(rodape, text=t("Fechar"), command=win.destroy, bg=BTN, fg=FG, relief="flat",
@@ -3908,9 +3912,13 @@ class App:
             (self.abas, aba("Saúde"), t("Saúde"),
              t("O diagnóstico em português: o que está bem, o que precisa de atenção e o que fazer. Depois de "
                "limpar o PC ou trocar a pasta térmica, registre a manutenção e veja quantos °C você ganhou.")),
-            (self.abas, aba("Meu PC"), t("Meu PC e Upgrades"),
-             t("Todas as peças, a saúde dos discos e um resumo para colar no Discord. Em Upgrades, o ColdMonitor "
-               "descobre o que limita os seus jogos e sugere peças com o ganho estimado.")),
+            (self.abas, aba("Meu PC"), t("Meu PC"),
+             t("Todas as peças do PC, a saúde dos discos e um resumo pronto para colar no Discord ou num "
+               "anúncio.")),
+            (self.abas, aba("Upgrades"), t("Upgrades"),
+             t("Com base nas horas de jogo dos últimos 30 dias, o ColdMonitor descobre o que mais limita os seus "
+               "jogos (placa de vídeo, processador, RAM ou disco) e sugere as próximas peças, com o ganho de "
+               "desempenho estimado. Quanto mais você joga com o app aberto, melhor fica a sugestão.")),
             (self.abas, aba("Sensores"), t("Sensores"),
              t("Todos os sensores do PC, um por um, para quem quer ver os detalhes.")),
             (self.abas, aba("Jogos"), t("Jogos"),
@@ -3922,8 +3930,17 @@ class App:
              t("Testes de estabilidade do processador, da memória, da placa de vídeo ou de tudo junto, como num "
                "jogo. Leia o aviso de riscos antes de rodar o primeiro.")),
             (self.barra_inferior, None, t("Botões de baixo"),
-             t("Configurações: idioma, tema, o que aparece na barra de tarefas e o overlay. Fixar no topo deixa "
-               "a janela sempre à frente das outras.")),
+             t("Abrir como admin libera a temperatura da CPU, Apoiar mostra como ajudar o projeto e Fixar no topo "
+               "deixa a janela sempre à frente das outras. Em seguida, as Configurações.")),
+            (lambda: self._cfg_esq, self._tour_abrir_config, t("Configurações: onde e o quê"),
+             t("Idioma e tema do app. Onde mostrar: os números ficam sempre na barra de tarefas, ou viram ícones "
+               "perto do relógio quando você minimiza. Métricas: quais números aparecem ali (temperatura e uso da "
+               "CPU e da GPU, memória). Nenhuma marcada desliga e o app minimiza normal.")),
+            (lambda: self._cfg_dir, self._tour_abrir_config, t("Configurações: overlay nos jogos"),
+             t("O overlay mostra FPS, temperaturas e o que limita o jogo por cima da tela: só com um jogo na "
+               "frente, sempre ou desligado. Escolha posição, tamanho, estilo e os itens; dá para recolher num "
+               "ícone e arrastar (Ctrl + Shift + F9). Jogo que não foi reconhecido sozinho entra pelo + Jogo "
+               "aberto. Clique em Salvar para aplicar.")),
             (None, aba("Saúde"), t("Pronto!"),
              t("Ao minimizar, o ColdMonitor continua de olho nas temperaturas pela barra de tarefas e avisa se "
                "algo esquentar. Para ver este tour de novo: Configurações > Ver o tour.")),
@@ -3976,9 +3993,35 @@ class App:
         tela_veu.bind("<Button-1>", lambda e: bolha.focus_force())
         self._tour = {"i": 0, "passos": self._passos_tour(), "veu": veu, "tela": tela_veu, "bolha": bolha,
                       "chave": chave, "contador": contador, "titulo": titulo, "texto": texto, "prox": prox,
-                      "volta": volta, "geo": None, "oculto": False}
+                      "volta": volta, "geo": None, "oculto": False, "base": None, "abriu_config": False}
         self._tour_ir(0)
         self.root.after(250, self._tour_seguir)
+
+    def _tour_abrir_config(self):
+        """Abre as Configuracoes centralizadas sobre a janela principal (o tour fecha depois)."""
+        if self._win_config_aberta():
+            self._win_config.attributes("-topmost", True)   # acima da principal, mesmo com "Fixar no topo"
+            return
+        self.config_exibicao()
+        self._win_config.attributes("-topmost", True)
+        win = self._win_config
+        win.update_idletasks()
+        x = self.root.winfo_rootx() + (self.root.winfo_width() - win.winfo_reqwidth()) // 2
+        y = self.root.winfo_rooty() + (self.root.winfo_height() - win.winfo_reqheight()) // 2
+        win.geometry(f"+{max(0, x)}+{max(0, y)}")
+        win.update()
+        self._tour["abriu_config"] = True
+
+    def _win_config_aberta(self):
+        return bool(getattr(self, "_win_config", None) and self._win_config.winfo_exists())
+
+    def _tour_fechar_config(self, tour):
+        if self._win_config_aberta():
+            if tour.get("abriu_config"):
+                self._win_config.destroy()
+            else:   # quem abriu foi a pessoa: so volta ao normal
+                self._win_config.attributes("-topmost", False)
+        tour["abriu_config"] = False
 
     def _tour_ir(self, passo):
         tour = self._tour
@@ -3990,6 +4033,8 @@ class App:
             return
         tour["i"] = i = max(0, i)
         alvo, abrir, titulo, texto = tour["passos"][i]
+        if abrir != self._tour_abrir_config:
+            self._tour_fechar_config(tour)
         if abrir:
             abrir()
         tour["contador"].config(text=t("{a} de {b}", a=i + 1, b=len(tour["passos"])))
@@ -4006,12 +4051,14 @@ class App:
 
     def _tour_desenhar(self):
         tour = self._tour
-        r = self.root
+        alvo = tour["passos"][tour["i"]][0]
+        if callable(alvo):
+            alvo = alvo()
+        r = tour["base"] = alvo.winfo_toplevel() if alvo is not None else self.root  # veu sobre a janela do alvo
         rx, ry, rw, rh = r.winfo_rootx(), r.winfo_rooty(), r.winfo_width(), r.winfo_height()
         tour["geo"] = (rx, ry, rw, rh)
         veu, tela_veu, bolha = tour["veu"], tour["tela"], tour["bolha"]
         tela_veu.delete("all")
-        alvo = tour["passos"][tour["i"]][0]
         bolha.update_idletasks()
         bw, bh = bolha.winfo_reqwidth(), bolha.winfo_reqheight()
         if alvo is None:
@@ -4024,11 +4071,16 @@ class App:
                                       outline=tour["chave"])
             # bolha do lado que couber: direita, esquerda, embaixo, em cima; senao no meio do destaque
             gap = 14
+            # na janela principal a bolha fica dentro dela; nas Configuracoes pode ir para o lado, na tela
+            if r is self.root:
+                lx, ly, lw, lh = rx, ry, rw, rh
+            else:
+                lx, ly, lw, lh = 0, 0, r.winfo_screenwidth(), r.winfo_screenheight()
             opcoes = [(ax + aw + gap, ay), (ax - gap - bw, ay), (ax, ay + ah + gap), (ax, ay - gap - bh)]
-            bx, by = next(((x, y) for x, y in opcoes if x >= rx and x + bw <= rx + rw and y >= ry and
-                           y + bh <= ry + rh), (ax + (aw - bw) // 2, ay + (ah - bh) // 2))
-            bx = min(max(bx, rx + 8), rx + rw - bw - 8)
-            by = min(max(by, ry + 8), ry + rh - bh - 8)
+            bx, by = next(((x, y) for x, y in opcoes if x >= lx and x + bw <= lx + lw and y >= ly and
+                           y + bh <= ly + lh), (ax + (aw - bw) // 2, ay + (ah - bh) // 2))
+            bx = min(max(bx, lx + 8), lx + lw - bw - 8)
+            by = min(max(by, ly + 8), ly + lh - bh - 8)
         for w, geo in ((veu, f"{rw}x{rh}+{rx}+{ry}"), (bolha, f"{bw}x{bh}+{bx}+{by}")):
             # no Windows, lift() numa janela sem borda que ainda nao apareceu a joga para 0,0: posiciona,
             # deixa aparecer e posiciona de novo antes de trazer para a frente
@@ -4058,8 +4110,10 @@ class App:
                 tour["bolha"].deiconify()
                 tour["oculto"] = False
                 tour["geo"] = None
-            r = self.root
-            if tour["geo"] != (r.winfo_rootx(), r.winfo_rooty(), r.winfo_width(), r.winfo_height()):
+            r = tour.get("base") or self.root
+            if not r.winfo_exists():
+                self._tour_ir(0)   # fecharam as Configuracoes no meio do passo: abre de novo
+            elif tour["geo"] != (r.winfo_rootx(), r.winfo_rooty(), r.winfo_width(), r.winfo_height()):
                 self._tour_desenhar()
         self.root.after(250, self._tour_seguir)
 
@@ -4077,6 +4131,7 @@ class App:
         tour, self._tour = self._tour, None
         if not tour:
             return
+        self._tour_fechar_config(tour)
         for w in (tour["veu"], tour["bolha"]):
             try:
                 w.destroy()

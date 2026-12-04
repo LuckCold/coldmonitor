@@ -5,8 +5,13 @@ portugues, e as traducoes em traducoes.py. A entrada so aparece quando VERSAO (m
 chegar ao numero dela.
 """
 
-# versao, itens (titulo, texto), botao de acao opcional (texto, aba que ele abre)
+# versao, itens (titulo, texto), botao de acao opcional (texto, aba que ele abre; None = abre o tour)
 NOVIDADES = [
+    ("1.7.2", [
+        ("Tour mais completo",
+         "O tour agora tem um passo para a aba Upgrades e mostra as Configurações: onde ficam os números, "
+         "quais métricas aparecem e como ajustar o overlay nos jogos."),
+    ], ("Ver o tour", None)),
     ("1.7.0", [
         ("Nova aba Testes: estabilidade do PC",
          "Testes de processador, memória RAM e placa de vídeo, como os do OCCT. A peça fica em carga máxima e "

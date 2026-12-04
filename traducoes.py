@@ -1312,3 +1312,39 @@ ES.update({
 
 EN["Veja o que mudou nesta versão na página do GitHub:\n{url}"] = "See what changed in this version on the GitHub page:\n{url}"
 ES["Veja o que mudou nesta versão na página do GitHub:\n{url}"] = "Mira lo que cambió en esta versión en la página de GitHub:\n{url}"
+
+# Tour: passo proprio da aba Upgrades
+EN.update({
+    "Todas as peças do PC, a saúde dos discos e um resumo pronto para colar no Discord ou num anúncio.": "All your PC parts, disk health and a summary ready to paste on Discord or in a listing.",
+    "Com base nas horas de jogo dos últimos 30 dias, o ColdMonitor descobre o que mais limita os seus jogos (placa de vídeo, processador, RAM ou disco) e sugere as próximas peças, com o ganho de desempenho estimado. Quanto mais você joga com o app aberto, melhor fica a sugestão.": "Based on your gaming hours over the last 30 days, ColdMonitor finds what limits your games the most (graphics card, processor, RAM or disk) and suggests your next parts, with the estimated performance gain. The more you play with the app open, the better the suggestion gets.",
+})
+ES.update({
+    "Todas as peças do PC, a saúde dos discos e um resumo pronto para colar no Discord ou num anúncio.": "Todas las piezas del PC, la salud de los discos y un resumen listo para pegar en Discord o en un anuncio.",
+    "Com base nas horas de jogo dos últimos 30 dias, o ColdMonitor descobre o que mais limita os seus jogos (placa de vídeo, processador, RAM ou disco) e sugere as próximas peças, com o ganho de desempenho estimado. Quanto mais você joga com o app aberto, melhor fica a sugestão.": "Con base en las horas de juego de los últimos 30 días, ColdMonitor descubre qué limita más tus juegos (tarjeta de video, procesador, RAM o disco) y sugiere las próximas piezas, con la ganancia de rendimiento estimada. Cuanto más juegas con la app abierta, mejor es la sugerencia.",
+})
+
+# Tour: passos das Configuracoes
+EN.update({
+    "Abrir como admin libera a temperatura da CPU, Apoiar mostra como ajudar o projeto e Fixar no topo deixa a janela sempre à frente das outras. Em seguida, as Configurações.": "Run as admin unlocks the CPU temperature, Support shows how to help the project and Keep on top keeps the window in front of the others. Next up: Settings.",
+    "Configurações: onde e o quê": "Settings: where and what",
+    "Idioma e tema do app. Onde mostrar: os números ficam sempre na barra de tarefas, ou viram ícones perto do relógio quando você minimiza. Métricas: quais números aparecem ali (temperatura e uso da CPU e da GPU, memória). Nenhuma marcada desliga e o app minimiza normal.": "App language and theme. Where to show: the numbers stay on the taskbar all the time, or become icons near the clock when you minimize. Metrics: which numbers show there (CPU and GPU temperature and usage, memory). None checked turns it off and the app minimizes normally.",
+    "Configurações: overlay nos jogos": "Settings: in-game overlay",
+    "O overlay mostra FPS, temperaturas e o que limita o jogo por cima da tela: só com um jogo na frente, sempre ou desligado. Escolha posição, tamanho, estilo e os itens; dá para recolher num ícone e arrastar (Ctrl + Shift + F9). Jogo que não foi reconhecido sozinho entra pelo + Jogo aberto. Clique em Salvar para aplicar.": "The overlay shows FPS, temperatures and what limits the game on top of the screen: only with a game in front, always, or off. Pick position, size, style and items; it can collapse into an icon and be dragged (Ctrl + Shift + F9). A game that was not detected on its own can be added with + Open game. Click Save to apply.",
+})
+ES.update({
+    "Abrir como admin libera a temperatura da CPU, Apoiar mostra como ajudar o projeto e Fixar no topo deixa a janela sempre à frente das outras. Em seguida, as Configurações.": "Abrir como admin habilita la temperatura de la CPU, Apoyar muestra cómo ayudar al proyecto y Fijar arriba deja la ventana siempre delante de las demás. A continuación, la Configuración.",
+    "Configurações: onde e o quê": "Configuración: dónde y qué",
+    "Idioma e tema do app. Onde mostrar: os números ficam sempre na barra de tarefas, ou viram ícones perto do relógio quando você minimiza. Métricas: quais números aparecem ali (temperatura e uso da CPU e da GPU, memória). Nenhuma marcada desliga e o app minimiza normal.": "Idioma y tema de la app. Dónde mostrar: los números quedan siempre en la barra de tareas, o se vuelven íconos junto al reloj cuando minimizas. Métricas: qué números aparecen ahí (temperatura y uso de la CPU y la GPU, memoria). Ninguna marcada lo desactiva y la app se minimiza normal.",
+    "Configurações: overlay nos jogos": "Configuración: overlay en los juegos",
+    "O overlay mostra FPS, temperaturas e o que limita o jogo por cima da tela: só com um jogo na frente, sempre ou desligado. Escolha posição, tamanho, estilo e os itens; dá para recolher num ícone e arrastar (Ctrl + Shift + F9). Jogo que não foi reconhecido sozinho entra pelo + Jogo aberto. Clique em Salvar para aplicar.": "El overlay muestra FPS, temperaturas y qué limita el juego encima de la pantalla: solo con un juego al frente, siempre o desactivado. Elige posición, tamaño, estilo y los elementos; se puede recoger en un ícono y arrastrar (Ctrl + Shift + F9). Un juego que no se reconoció solo se agrega con + Juego abierto. Haz clic en Guardar para aplicar.",
+})
+
+# Novidades da 1.7.2
+EN.update({
+    "Tour mais completo": "A more complete tour",
+    "O tour agora tem um passo para a aba Upgrades e mostra as Configurações: onde ficam os números, quais métricas aparecem e como ajustar o overlay nos jogos.": "The tour now has a step for the Upgrades tab and shows Settings: where the numbers go, which metrics show up and how to adjust the in-game overlay.",
+})
+ES.update({
+    "Tour mais completo": "Un recorrido más completo",
+    "O tour agora tem um passo para a aba Upgrades e mostra as Configurações: onde ficam os números, quais métricas aparecem e como ajustar o overlay nos jogos.": "El recorrido ahora tiene un paso para la pestaña Mejoras y muestra la Configuración: dónde van los números, qué métricas aparecen y cómo ajustar el overlay en los juegos.",
+})
