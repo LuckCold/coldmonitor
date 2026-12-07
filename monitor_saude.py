@@ -34,6 +34,7 @@ import psutil
 import pystray
 import fps
 import idiomas
+import laudo
 import jogos as idjogos
 import apoio
 import estresse
@@ -53,7 +54,7 @@ from PIL import ImageTk
 from PIL import Image, ImageDraw, ImageFont
 
 NOME_APP = "ColdMonitor"
-VERSAO = "1.7.3"
+VERSAO = "1.8.0"
 _mutex = None  # trava de instancia unica (criada no __main__)
 CONGELADO = getattr(sys, "frozen", False)  # rodando como .exe do PyInstaller
 BASE = Path(sys.executable).parent if CONGELADO else Path(__file__).resolve().parent
@@ -720,6 +721,17 @@ class TextoVivo:
         self.pecas = []  # [[(caixa, label, largura_max_px), ...], ...]
         self.trocar_fonte(fonte)
 
+    @staticmethod
+    def modelo(texto):
+        """Texto usado para medir a largura: reserva espaco para 3 digitos ("9%" ocupa o mesmo
+        que "100%"); numeros com virgula, hora ou fracao ("4,5GHz", "22:31") so trocam digito por 0."""
+        m = re.sub(r"(?<![\d,.:/])\d+(?![\d,.:/])", lambda d: "0" * max(3, len(d.group())), texto)
+        return re.sub(r"\d", "0", m)
+
+    def largura(self, pedacos):
+        """Largura (px) que uma linha ocupa depois de desenhada."""
+        return sum(self._medidor.measure(self.modelo(txt)) + 1 for txt, _ in pedacos)
+
     def trocar_fonte(self, fonte):
         from tkinter import font as tkfont
         self.fonte = fonte
@@ -758,11 +770,7 @@ class TextoVivo:
                 caixa, lb, larg, _ = peca
                 if lb.cget("text") != texto or lb.cget("fg") != cor:
                     lb.config(text=texto, fg=cor)
-                # reserva espaco para 3 digitos ("9%" ocupa o mesmo que "100%"); numeros com
-                # virgula, hora ou fracao ("4,5GHz", "22:31", "6,1/12GB") so trocam digito por 0
-                modelo = re.sub(r"(?<![\d,.:/])\d+(?![\d,.:/])", lambda d: "0" * max(3, len(d.group())),
-                                texto)
-                modelo = re.sub(r"\d", "0", modelo)
+                modelo = self.modelo(texto)
                 assinatura = re.sub(r"\d", "", texto)
                 if peca[3] != assinatura:
                     # outro item passou a ocupar este lugar: recomeca a largura
@@ -776,11 +784,74 @@ class TextoVivo:
         return mudou
 
 
+_UIA = None  # AutomationElement e afins (UI Automation do .NET), carregados na primeira leitura
+
+
+def _espacos_da_barra():
+    """Espacos livres da barra de tarefas principal, lidos pela UI Automation.
+
+    Retorna {"direita": (x1, x2), "esquerda": (x1, x2)} em coordenadas de tela: a direita vai
+    do ultimo icone de aplicativo ate os icones do relogio; a esquerda e o maior vao antes
+    disso (no Windows 11 com icones centralizados, o lado esquerdo costuma estar vazio).
+    None se nao der para ler (o chamador cai no comportamento antigo).
+    """
+    global _UIA
+    try:
+        barra = _u32.FindWindowW("Shell_TrayWnd", None)
+        if not barra:
+            return None
+        if _UIA is None:
+            import clr  # pythonnet: as DLLs da UI Automation ficam no GAC do .NET Framework
+            chave = ", Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35"
+            clr.AddReference("UIAutomationClient" + chave)
+            clr.AddReference("UIAutomationTypes" + chave)
+            from System import IntPtr
+            from System.Windows.Automation import AutomationElement, TreeScope, Condition
+            _UIA = (AutomationElement, TreeScope, Condition, IntPtr)
+        AutomationElement, TreeScope, Condition, IntPtr = _UIA
+        rb = _rect(barra)
+        tray = _u32.FindWindowExW(barra, None, "TrayNotifyWnd", None)
+        fim = _rect(tray).left if tray else rb.right - 260
+        raiz = AutomationElement.FromHandle(IntPtr(barra))
+        todos = raiz.FindAll(TreeScope.Descendants, Condition.TrueCondition)
+        ocupado = []
+        for i in range(todos.Count):
+            c = todos[i].Current
+            classe = c.ClassName or ""
+            if classe.startswith("SystemTray") or classe in (
+                    "TrayNotifyWnd", "ReBarWindow32", "MSTaskSwWClass", "MSTaskListWClass",
+                    "Windows.UI.Input.InputSite.WindowClass", "Taskbar.TaskbarFrameAutomationPeer"):
+                continue  # molduras que cobrem a barra toda, e o relogio
+            r = c.BoundingRectangle
+            if r.IsEmpty or r.Width <= 0 or r.Width >= (rb.right - rb.left) / 2:
+                continue
+            x1, x2 = int(r.Left), int(r.Right)
+            if x2 <= rb.left or x1 >= fim:
+                continue
+            ocupado.append((max(x1, rb.left), min(x2, fim)))
+        if not ocupado:
+            return {"direita": (rb.left, fim), "esquerda": (rb.left, rb.left)}
+        ocupado.sort()
+        vaos, x = [], rb.left
+        for x1, x2 in ocupado:
+            if x1 > x:
+                vaos.append((x, x1))
+            x = max(x, x2)
+        esquerda = max(vaos, key=lambda v: v[1] - v[0]) if vaos else (rb.left, rb.left)
+        return {"direita": (x, fim), "esquerda": esquerda}
+    except Exception:
+        return None
+
+
 class BarraTarefas:
     """Texto fixo sobre a area vazia da barra de tarefas, a esquerda dos icones do relogio.
 
     O Windows 11 nao permite colocar widgets dentro da barra, entao esta e uma janelinha
     sem borda, sempre no topo, posicionada em cima dela (mesma tecnica do TrafficMonitor).
+
+    Para nao cobrir os icones dos aplicativos, mede o espaco livre e escolhe, nesta ordem:
+    lado direito (texto completo, sem rotulos, so temperaturas), depois o lado esquerdo
+    (mesma sequencia) e, se nada couber, avisa (ao_sem_espaco) para mostrar os icones do relogio.
     """
     CHAVE = "#202020"  # cor tornada transparente (proxima da barra escura)
 
@@ -799,17 +870,71 @@ class BarraTarefas:
         self.linhas_frame.grid(row=0, column=1)
         self.texto = TextoVivo(self.linhas_frame, self.CHAVE, ("Segoe UI Semibold", 9))
         self.ao_abrir, self.ao_menu = ao_abrir, ao_menu
+        self.ao_sem_espaco = None   # chamado com True/False quando a faixa deixa de caber / volta a caber
         self._bind(self.icone)
         self.linhas = []
+        self.variantes = []         # [completo, sem rotulos, so temperaturas]
+        self.nivel = 0              # qual variante esta desenhada
+        self.lado = "direita"
+        self.sem_espaco = False
+        self.espacos = None         # ultimo _espacos_da_barra() (lido numa thread)
+        self._lendo = False
         self.margem = 12
         self.visivel = False
         self.win.withdraw()
+
+    def _ler_espacos(self):
+        """Le os espacos livres a cada 2 s, fora da thread da interface (a leitura leva ~70 ms)."""
+        while True:
+            if self.visivel:
+                self.espacos = _espacos_da_barra()
+            time.sleep(2)
+
+    def _largura(self, linhas):
+        colunas = {}
+        for i, pedacos in enumerate(linhas):
+            colunas[i // 2] = max(colunas.get(i // 2, 0), self.texto.largura(pedacos))
+        return self.icone.winfo_reqwidth() + 6 + sum(colunas.values()) + 14 * max(0, len(colunas) - 1)
+
+    def _escolher(self):
+        """(lado, nivel) que cabe primeiro, ou None se nada couber."""
+        esp = self.espacos
+        if esp is None or not self.variantes:
+            return "direita", 0            # sem leitura: como sempre foi
+        folga = self.margem + 8
+        for lado in ("direita", "esquerda"):
+            x1, x2 = esp[lado]
+            for nivel, linhas in enumerate(self.variantes):
+                if self._largura(linhas) + folga <= x2 - x1:
+                    return lado, nivel
+        return None
+
+    def _desenhar(self):
+        linhas = self.variantes[min(self.nivel, len(self.variantes) - 1)] if self.variantes else []
+        if linhas == self.linhas:
+            return False
+        self.linhas = linhas
+
+        def colocar(frame, i):
+            frame.grid(row=i % 2, column=i // 2, sticky="w", padx=(0 if i < 2 else 14, 0))
+            self._bind(frame)
+
+        return self.texto.atualizar(linhas, colocar, ao_criar=self._bind)
+
+    def _avisar_espaco(self, sem):
+        if sem != self.sem_espaco:
+            self.sem_espaco = sem
+            if self.ao_sem_espaco:
+                self.ao_sem_espaco(sem)
 
     def _bind(self, w):
         w.bind("<Button-1>", lambda e: self.ao_abrir())
         w.bind("<Button-3>", lambda e: self.ao_menu(e.x_root, e.y_root))
 
     def mostrar(self):
+        if not self._lendo:
+            self._lendo = True
+            threading.Thread(target=self._ler_espacos, daemon=True).start()
         if not self.visivel:
             self.visivel = True
             self.win.deiconify()
@@ -818,22 +943,17 @@ class BarraTarefas:
     def esconder(self):
         self.visivel = False
         self.win.withdraw()
+        self._avisar_espaco(False)
 
     def set_icone(self, foto):
         if self.icone.cget("image") != str(foto):
             self.icone.config(image=foto)
 
-    def atualizar(self, linhas):
-        """linhas: lista de [(texto, cor), ...] - cada linha e uma lista de pedacos."""
-        if linhas == self.linhas:
-            return
-        self.linhas = linhas
-
-        def colocar(frame, i):
-            frame.grid(row=i % 2, column=i // 2, sticky="w", padx=(0 if i < 2 else 14, 0))
-            self._bind(frame)
-
-        if self.texto.atualizar(linhas, colocar, ao_criar=self._bind):
+    def atualizar(self, variantes):
+        """variantes: [completo, sem rotulos, so temperaturas]; cada uma e uma lista de linhas,
+        e cada linha uma lista de pedacos (texto, cor)."""
+        self.variantes = variantes
+        if self._desenhar():
             self.manter_no_lugar()  # so reposiciona quando a largura muda
 
     def manter_no_lugar(self):
@@ -842,6 +962,16 @@ class BarraTarefas:
         if _tela_cheia_em_primeiro_plano():
             self.win.withdraw()
             return
+        escolha = self._escolher()
+        if escolha is None:                 # nao cabe nem encolhida: icones perto do relogio
+            self.win.withdraw()
+            self._avisar_espaco(True)
+            return
+        self._avisar_espaco(False)
+        self.lado, nivel = escolha
+        if nivel != self.nivel:
+            self.nivel = nivel
+            self._desenhar()
         if self.win.state() == "withdrawn":
             self.win.deiconify()
         barra = _u32.FindWindowW("Shell_TrayWnd", None)
@@ -852,7 +982,11 @@ class BarraTarefas:
         direita = _rect(tray).left if tray else rb.right - 260
         self.win.update_idletasks()
         w, h = self.win.winfo_reqwidth(), self.win.winfo_reqheight()
-        x = direita - w - self.margem
+        if self.lado == "esquerda" and self.espacos:
+            x1, x2 = self.espacos["esquerda"]
+            x = x2 - w - self.margem         # encostada nos icones, como do lado direito
+        else:
+            x = direita - w - self.margem
         y = rb.top + (rb.bottom - rb.top - h) // 2
         hwnd = int(self.win.wm_frame(), 16)
         # HWND_TOPMOST, sem roubar o foco: a barra de tarefas tenta ficar por cima ao ser clicada
@@ -885,6 +1019,23 @@ def _monitor_da_janela(hwnd):
     if mon and _u32.GetMonitorInfoW(ctypes.c_void_p(mon), ctypes.byref(info)):
         return info.rcMonitor
     return _RECT(0, 0, _u32.GetSystemMetrics(0), _u32.GetSystemMetrics(1))
+
+
+def _area_de_trabalho(widget):
+    """Area livre (sem a barra de tarefas) do monitor onde esta a janela do widget."""
+    try:
+        hwnd = int(widget.winfo_toplevel().wm_frame(), 16)
+        _u32.MonitorFromWindow.restype = ctypes.c_void_p
+        _u32.MonitorFromWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+        mon = _u32.MonitorFromWindow(ctypes.c_void_p(hwnd), 2)  # MONITOR_DEFAULTTONEAREST
+        info = _MONITORINFO()
+        info.cbSize = ctypes.sizeof(_MONITORINFO)
+        if mon and _u32.GetMonitorInfoW(ctypes.c_void_p(mon), ctypes.byref(info)):
+            w = info.rcWork
+            return w.left, w.top, w.right, w.bottom
+    except Exception:
+        pass
+    return 0, 0, widget.winfo_screenwidth(), widget.winfo_screenheight() - 48
 
 
 class Overlay:
@@ -1296,6 +1447,7 @@ class App:
                                ao_sair=lambda: self.q.put(("cmd", "sair")),
                                ao_apoiar=lambda: self.q.put(("cmd", "apoiar")))
         self.barra_tarefas = BarraTarefas(root, ao_abrir=self.restaurar, ao_menu=self.menu_widget)
+        self.barra_tarefas.ao_sem_espaco = lambda sem: self.sincronizar_bandeja()
         self.overlay = Overlay(root)
         self.overlay_oculto = False  # alternado pelo atalho Ctrl+Shift+F10
         self.overlay_expandido = False  # modo recolhido: mouse em cima expande
@@ -1394,8 +1546,18 @@ class App:
             self.barra_tarefas.mostrar()
         else:
             self.barra_tarefas.esconder()
-        if self.root.state() == "withdrawn" and self.cfg["exibicao"] == "bandeja":
-            self.bandeja.mostrar(self.cfg["metricas"])
+        self.sincronizar_bandeja()
+
+    def sincronizar_bandeja(self):
+        """Icones perto do relogio: no modo "bandeja" com a janela minimizada, ou no modo "barra"
+        quando a faixa nao cabe na barra de tarefas (voltam a sumir quando ela cabe de novo)."""
+        met = self.cfg["metricas"]
+        if self.cfg["exibicao"] == "bandeja":
+            precisa = self.root.state() == "withdrawn"
+        else:
+            precisa = self.barra_tarefas.visivel and self.barra_tarefas.sem_espaco
+        if met and precisa:
+            self.bandeja.mostrar(met)
         else:
             self.bandeja.esconder()
 
@@ -1751,12 +1913,11 @@ class App:
         if not self.cfg["metricas"]:
             return  # minimiza normal
         self.root.withdraw()  # tira o botao da barra; o widget/icones reabrem a janela
-        if self.cfg["exibicao"] == "bandeja":
-            self.bandeja.mostrar(self.cfg["metricas"])
+        self.sincronizar_bandeja()
 
     def restaurar(self):
-        self.bandeja.esconder()
         self.root.deiconify()
+        self.sincronizar_bandeja()
         self.root.lift()
         self.root.focus_force()
 
@@ -1939,6 +2100,8 @@ class App:
                   **estilo_btn).pack(side="right")
         tk.Button(linha, text=t("Antes e depois"), command=self.janela_antes_depois,
                   **estilo_btn).pack(side="right", padx=6)
+        tk.Button(linha, text=t("Diagnóstico completo"), command=self.janela_laudo,
+                  **estilo_btn).pack(side="right")
         self.atualizar_manut_info()
 
     def atualizar_manut_info(self):
@@ -2301,11 +2464,15 @@ class App:
         achados = [x for x in achados if x.chave != "ok"]  # a linha de status ja diz "tudo frio"
         for w in self.saude_lista.winfo_children():
             w.destroy()
+        self._cards_achados(self.saude_lista, achados, limite=6)
+
+    def _cards_achados(self, pai, achados, limite=None, largura=430):
+        """Cartoes de achados (barra colorida + titulo + texto + acao), como na aba Saude."""
         cores = {"critico": HOT, "atencao": WARN, "info": INFO, "ok": OK}
         rotulos = {"critico": t("PROBLEMA"), "atencao": t("ATENÇÃO"), "info": t("INFORMAÇÃO"),
                    "ok": "OK"}
-        for x in achados[:6]:
-            card = tk.Frame(self.saude_lista, bg=CARD)
+        for x in achados[:limite]:
+            card = tk.Frame(pai, bg=CARD)
             card.pack(fill="x", pady=(0, 6))
             tk.Frame(card, bg=cores[x.nivel], width=4).pack(side="left", fill="y")
             corpo = tk.Frame(card, bg=CARD, padx=12, pady=8)
@@ -2317,10 +2484,67 @@ class App:
             tk.Label(topo, text=rotulos[x.nivel], bg=CARD, fg=cores[x.nivel],
                      font=("Segoe UI Semibold", 8)).pack(side="right")
             tk.Label(corpo, text=x.texto, bg=CARD, fg=TEXTO2, font=("Segoe UI", 9),
-                     justify="left", wraplength=430).pack(anchor="w", pady=(2, 0))
+                     justify="left", wraplength=largura).pack(anchor="w", pady=(2, 0))
             if x.acao:
                 tk.Label(corpo, text="→ " + x.acao, bg=CARD, fg=MUTED, font=("Segoe UI", 9),
-                         justify="left", wraplength=430).pack(anchor="w", pady=(3, 0))
+                         justify="left", wraplength=largura).pack(anchor="w", pady=(3, 0))
+
+    def janela_laudo(self):
+        """Diagnostico completo: ultimos 14 dias de historico -> causa provavel + prompt para IA."""
+        from tkinter import ttk
+        if getattr(self, "_win_laudo", None) and self._win_laudo.winfo_exists():
+            self._win_laudo.destroy()  # reabre com dados novos
+        win = self._win_laudo = tk.Toplevel(self.root, bg=BG, padx=16, pady=12)
+        barra_titulo_escura(win)
+        win.title(t("Diagnóstico completo"))
+        win.transient(self.root)
+        win.geometry("660x600")
+        m = laudo.medir(self.hist, self.cfg)
+        ao_vivo = self.diag.janela[-1].get("placa_temp") if self.diag.janela else None
+        manuais = self.cfg.get("pecas_manuais") or {}
+        achados = laudo.concluir(m, manuais, ao_vivo)
+        tk.Label(win, text=t("Últimos {d} dias: {h} h de jogo, {n} leituras", d=m["dias"],
+                             h=n(m["horas_jogo"], 1), n=f"{m['amostras']:,}".replace(",", ".")),
+                 bg=BG, fg=MUTED, font=("Segoe UI", 10), anchor="w").pack(fill="x", pady=(0, 8))
+        # bloco do prompt (embaixo, fixo)
+        bloco = tk.Frame(win, bg=CARD, padx=12, pady=10)
+        bloco.pack(fill="x", side="bottom", pady=(8, 0))
+        tk.Label(bloco, text=t("Quer uma segunda opinião?"), bg=CARD, fg=FG,
+                 font=("Segoe UI Semibold", 10)).pack(anchor="w")
+        aviso = tk.Label(bloco, text=t("Copia um texto pronto, em inglês, com as peças e as medidas para "
+                                       "você colar numa IA."), bg=CARD, fg=TEXTO2, font=("Segoe UI", 9),
+                         justify="left", wraplength=600)
+        aviso.pack(anchor="w", pady=(2, 6))
+        linha = tk.Frame(bloco, bg=CARD)
+        linha.pack(fill="x")
+
+        def copiar():
+            texto = laudo.prompt_ia(m, achados, self.pecas_dados, manuais, idiomas.atual())
+            self.root.clipboard_clear()
+            self.root.clipboard_append(texto)
+            aviso.config(text=t("Copiado! Cole no ChatGPT, Claude ou outra IA."), fg=OK)
+
+        tk.Button(linha, text=t("Copiar prompt para IA"), command=copiar, bg=BTN, fg=FG, relief="flat",
+                  activebackground=BTN_ATIVO, activeforeground=FG, padx=10).pack(side="left")
+        tk.Label(bloco, text=t("O texto leva peças, temperaturas e nomes dos jogos. Não leva seu nome, "
+                               "pastas nem e-mail."), bg=CARD, fg=MUTED, font=("Segoe UI", 8),
+                 justify="left", wraplength=600).pack(anchor="w", pady=(6, 0))
+        # achados (area rolavel)
+        caixa = tk.Frame(win, bg=BG)
+        caixa.pack(fill="both", expand=True)
+        canvas = tk.Canvas(caixa, bg=BG, highlightthickness=0)
+        sb = ttk.Scrollbar(caixa, orient="vertical", command=canvas.yview)
+        corpo = tk.Frame(canvas, bg=BG)
+        janela = canvas.create_window((0, 0), window=corpo, anchor="nw")
+        corpo.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>", lambda e: canvas.itemconfigure(janela, width=e.width))
+        canvas.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        canvas.pack(side="left", fill="both", expand=True)
+        rolar = lambda e: canvas.yview_scroll(int(-e.delta / 120), "units")
+        canvas.bind("<Enter>", lambda e: canvas.bind_all("<MouseWheel>", rolar))
+        canvas.bind("<Leave>", lambda e: canvas.unbind_all("<MouseWheel>"))
+        self._cards_achados(corpo, achados, largura=560)
 
     def mostrar_status_saude(self, achados):
         problemas = [x for x in achados if x.nivel in ("critico", "atencao")]
@@ -3692,8 +3916,17 @@ class App:
         fonte = ("Segoe UI", 10)
         estilo = dict(bg=BG, fg=FG, selectcolor=CARD, activebackground=BG,
                       activeforeground=FG, font=fonte)
-        cols = tk.Frame(win, bg=BG)
-        cols.pack(fill="both")
+        # Salvar fica sempre visivel embaixo; em telas baixas so o conteudo rola.
+        rodape = tk.Frame(win, bg=BG)
+        rodape.pack(side="bottom", fill="x", pady=(8, 0))
+        area = tk.Frame(win, bg=BG)
+        area.pack(side="top", fill="both", expand=True)
+        tela = tk.Canvas(area, bg=BG, highlightthickness=0, bd=0)
+        rolagem = tk.Scrollbar(area, orient="vertical", command=tela.yview)
+        tela.configure(yscrollcommand=rolagem.set)
+        tela.pack(side="left", fill="both", expand=True)
+        cols = tk.Frame(tela, bg=BG)
+        tela.create_window(0, 0, window=cols, anchor="nw")
         esq = self._cfg_esq = tk.Frame(cols, bg=BG)
         esq.pack(side="left", anchor="n", padx=(0, 24))
         dir_ = self._cfg_dir = tk.Frame(cols, bg=BG)
@@ -3922,10 +4155,40 @@ class App:
             self.aplicar_exibicao()
             win.destroy()
 
-        tk.Button(win, text=t("Salvar"), command=salvar, bg=CARD, fg=FG, relief="flat",
-                  activebackground=BTN, activeforeground=FG, padx=14).pack(anchor="e")
-        tk.Label(win, text=f"❄ {NOME_APP} by LuckCold  •  v{VERSAO}", bg=BG, fg=APAGADO,
-                 font=("Segoe UI", 9)).pack(anchor="w")
+        tk.Label(rodape, text=f"❄ {NOME_APP} by LuckCold  •  v{VERSAO}", bg=BG, fg=APAGADO,
+                 font=("Segoe UI", 9)).pack(side="left", anchor="s")
+        tk.Button(rodape, text=t("Salvar"), command=salvar, bg=PRIMARIO, fg=PRIMARIO_FG, relief="flat",
+                  activebackground=PRIMARIO_ATIVO, activeforeground=PRIMARIO_FG, font=("Segoe UI Semibold", 10),
+                  padx=18, pady=2).pack(side="right")
+        self._ajustar_config_a_tela(win, tela, cols, rolagem, rodape)
+
+    def _ajustar_config_a_tela(self, win, tela, cols, rolagem, rodape):
+        """Cabe a janela de Configuracoes na area livre do monitor; se nao couber, o conteudo rola."""
+        win.update_idletasks()
+        esq, topo, dir_, base = _area_de_trabalho(self.root)
+        larg, alt = cols.winfo_reqwidth(), cols.winfo_reqheight()
+        moldura = 40 + 24          # barra de titulo + pady da janela
+        livre = (base - topo) - moldura - rodape.winfo_reqheight() - 8 - 16
+        if alt > livre:
+            alt = max(200, livre)
+            rolagem.pack(side="right", fill="y", padx=(8, 0))
+
+            def rolar(e):
+                tela.yview_scroll(int(-e.delta / 120) * 3, "units")
+            win.bind("<MouseWheel>", rolar)   # vale para todos os filhos da janela
+        tela.configure(width=larg, height=alt, scrollregion=(0, 0, larg, cols.winfo_reqheight()))
+        win.update_idletasks()
+        x = self.root.winfo_rootx() + (self.root.winfo_width() - win.winfo_reqwidth()) // 2
+        y = self.root.winfo_rooty() + (self.root.winfo_height() - win.winfo_reqheight()) // 3
+        x = min(max(esq, x), max(esq, dir_ - win.winfo_reqwidth() - 16))
+        y = min(max(topo, y), max(topo, base - win.winfo_reqheight() - moldura))
+        win.geometry(f"+{x}+{y}")
+        # o Windows as vezes ignora a posicao dada antes de mostrar a janela: repete ao aparecer
+        def ao_mostrar(e):
+            if e.widget is win:
+                win.unbind("<Map>")
+                win.geometry(f"+{x}+{y}")
+        win.bind("<Map>", ao_mostrar)
 
     def reiniciar(self):
         """Reabre o programa (para aplicar idioma ou tema). Ja estamos como admin: sem UAC."""
@@ -4116,12 +4379,7 @@ class App:
             return
         self.config_exibicao()
         self._win_config.attributes("-topmost", True)
-        win = self._win_config
-        win.update_idletasks()
-        x = self.root.winfo_rootx() + (self.root.winfo_width() - win.winfo_reqwidth()) // 2
-        y = self.root.winfo_rooty() + (self.root.winfo_height() - win.winfo_reqheight()) // 2
-        win.geometry(f"+{max(0, x)}+{max(0, y)}")
-        win.update()
+        self._win_config.update()   # a propria janela ja se centraliza dentro da tela
         self._tour["abriu_config"] = True
 
     def _win_config_aberta(self):
@@ -4395,6 +4653,20 @@ class App:
             linhas.append([("RAM ", rot), (f"{s['ram_pct']:.0f}%", HOT if s["ram_pct"] > 90 else FG)])
         return [[(txt, no_escuro(cor)) for txt, cor in linha] for linha in linhas]  # barra escura
 
+    def variantes_barra(self, s, g, cpu_t):
+        """Do maior para o menor: completo, sem os rotulos (CPU/GPU/RAM), so as temperaturas."""
+        completo = self.linhas_barra(s, g, cpu_t)
+        rot = no_escuro("#9fb4c8")
+        sem_rotulo = []
+        for linha in completo:
+            pedacos = [(txt, cor) for txt, cor in linha if cor != rot]
+            if pedacos:
+                pedacos[0] = (pedacos[0][0].lstrip(), pedacos[0][1])  # tira o espaco que vinha apos o rotulo
+                sem_rotulo.append(pedacos)
+        temps = [[p for p in l if "°" in p[0] or p[0] == "--"][:1] for l in sem_rotulo]
+        temps = [l for l in temps if l] or sem_rotulo[:2]
+        return [completo, sem_rotulo, temps]
+
     def valores_bandeja(self, s, g, cpu_t):
         lc, lg = self.cfg["limite_cpu"], self.cfg["limite_gpu"]
         pct = lambda p: HOT if p >= 90 else WARN if p >= 75 else OK
@@ -4465,7 +4737,7 @@ class App:
         self.hist_gpu.append(gpu_t)
         self.bandeja.atualizar(self.valores_bandeja(s, g, cpu_t))
         if self.cfg["exibicao"] == "barra":
-            self.barra_tarefas.atualizar(self.linhas_barra(s, g, cpu_t))
+            self.barra_tarefas.atualizar(self.variantes_barra(s, g, cpu_t))
         self.extras = self.ler_extras(d["sensores"])
         self.ultima_cpu_t = cpu_t
         self.ultima_gpu_t = g["temp"] if g else None

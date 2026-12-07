@@ -7,6 +7,14 @@ chegar ao numero dela.
 
 # versao, itens (titulo, texto), botao de acao opcional (texto, aba que ele abre; None = abre o tour)
 NOVIDADES = [
+    ("1.8.0", [
+        ("Diagnóstico completo",
+         "Na aba Saúde, o botão Diagnóstico completo analisa os últimos 14 dias e aponta a causa provável do calor com os números do seu PC: cooler fraco, pouca ventilação, poeira ou carga alta. Também copia um texto pronto para você pedir uma segunda opinião a uma IA."),
+        ("Temperaturas na barra sem cobrir os ícones",
+         "Com muitos programas abertos ou em telas menores, a faixa da barra de tarefas não fica mais por cima dos ícones. Ela encolhe para caber ao lado do relógio, passa para o lado esquerdo da barra se for preciso e, sem espaço nenhum, vira ícones perto do relógio até sobrar lugar de novo."),
+        ("Configurações em telas menores",
+         "O botão Salvar fica sempre à vista, e o conteúdo rola quando a janela não cabe na tela."),
+    ], None),
     ("1.7.3", [
         ("Fechar ou deixar em segundo plano",
          "Ao clicar no X da janela, o ColdMonitor pergunta se continua em segundo plano, de olho nas "
