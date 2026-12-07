@@ -2,7 +2,7 @@
 ; Gerar: rode gerar-instalador.ps1 na pasta do projeto
 
 #define Nome "ColdMonitor"
-#define Versao "1.8.0"
+#define Versao "1.8.1"
 ; AppId da versao anterior ("Monitor de Saude do PC"), desinstalada automaticamente
 #define AppIdAntigo "{6E3B2C1A-7F4D-4B8E-9C2A-5D1E8F0A3B7C}"
 

@@ -54,7 +54,7 @@ from PIL import ImageTk
 from PIL import Image, ImageDraw, ImageFont
 
 NOME_APP = "ColdMonitor"
-VERSAO = "1.8.0"
+VERSAO = "1.8.1"
 _mutex = None  # trava de instancia unica (criada no __main__)
 CONGELADO = getattr(sys, "frozen", False)  # rodando como .exe do PyInstaller
 BASE = Path(sys.executable).parent if CONGELADO else Path(__file__).resolve().parent
@@ -3922,7 +3922,8 @@ class App:
         area = tk.Frame(win, bg=BG)
         area.pack(side="top", fill="both", expand=True)
         tela = tk.Canvas(area, bg=BG, highlightthickness=0, bd=0)
-        rolagem = tk.Scrollbar(area, orient="vertical", command=tela.yview)
+        from tkinter import ttk
+        rolagem = ttk.Scrollbar(area, orient="vertical", command=tela.yview)  # estilo do app (Vertical.TScrollbar)
         tela.configure(yscrollcommand=rolagem.set)
         tela.pack(side="left", fill="both", expand=True)
         cols = tk.Frame(tela, bg=BG)
